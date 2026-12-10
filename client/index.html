@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>LORDFALL</title>
+  <meta name="description" content="Prends le trône. Garde-le. Shooter multijoueur gratuit sur PC, Android et iPhone.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#14161a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="LORDFALL">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="hud" class="hidden">
+    <div id="lord-glow"></div>
+    <div id="vignette"></div>
+    <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i></div>
+    <div id="hitmarker"></div>
+    <div id="scope" class="hidden"></div>
+
+    <div id="throne">
+      <div id="throne-label">LE TRÔNE EST LIBRE</div>
+      <div id="throne-bar"><div id="throne-fill"></div></div>
+    </div>
+    <div id="leaderboard"></div>
+    <div id="killfeed"></div>
+    <div id="banner"></div>
+
+    <div id="vitals">
+      <div id="hp-bar"><div id="hp-fill"></div></div>
+      <span id="hp-text">100</span>
+    </div>
+    <div id="weapon-box">
+      <div id="weapon-name"></div>
+      <div id="ammo"></div>
+    </div>
+    <div id="netinfo"><span id="room-tag"></span> · <span id="ping"></span> · <span id="fps"></span></div>
+
+    <div id="death" class="hidden"><h2 id="death-title"></h2><p id="death-sub"></p></div>
+
+    <div id="scoreboard" class="hidden">
+      <table>
+        <thead><tr><th>Combattant</th><th>Élim.</th><th>Morts</th><th>Tribut</th></tr></thead>
+        <tbody id="score-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="touch" class="hidden">
+    <div id="joy-base"><div id="joy-knob"></div></div>
+    <div class="tbtn" id="t-fire" data-a="fire">FEU</div>
+    <div class="tbtn" id="t-aim" data-a="aim">◎</div>
+    <div class="tbtn" id="t-jump" data-a="jump">⤒</div>
+    <div class="tbtn" id="t-reload" data-a="reload">↻</div>
+    <div class="tbtn" id="t-swap" data-a="swap">⇄</div>
+    <div class="tbtn" id="t-score" data-a="score">☰</div>
+  </div>
+
+  <div id="menu">
+    <div class="menu-card">
+      <h1>LORDFALL</h1>
+      <p class="tag">Prends le trône. Garde-le.</p>
+      <label>Ton nom de guerre<input id="name" maxlength="16" autocomplete="off"></label>
+      <label>Salle — mets le même nom que tes potes<input id="room" maxlength="20" autocomplete="off"></label>
+      <label class="row">Sensibilité <input id="sens" type="range" min="0.2" max="3" step="0.1"></label>
+      <button id="play">JOUER</button>
+      <button id="invite" class="ghost">Inviter des potes 🔗</button>
+      <p id="menu-status"></p>
+      <details class="howto">
+        <summary>Comment jouer</summary>
+        <p><b>Le but :</b> atteindre <b>150 de tribut</b>. Reste seul dans le cercle au centre de la forteresse
+          pour <b>prendre le trône</b> et devenir <b>Seigneur</b> : tu gagnes du tribut chaque seconde (double si tu restes sur le trône).
+          Mais tout le monde voit ta couronne… Tuer le Seigneur = <b>Régicide</b> (+20).</p>
+        <p class="pc"><b>PC :</b> ZQSD/WASD bouger · Souris viser · Clic gauche tirer · Clic droit viser/lunette ·
+          Maj sprint · Espace sauter · R recharger · 1/2 ou molette changer d'arme · Tab scores · Échap pause</p>
+        <p class="mobile"><b>Mobile :</b> pouce gauche = joystick (pousse à fond pour sprinter) · glisse à droite pour viser ·
+          FEU (tu peux viser en glissant dessus) · ◎ lunette · ⤒ saut · ↻ recharger · ⇄ arme</p>
+        <p><b>Astuce iPhone/Android :</b> « Partager → Sur l'écran d'accueil » pour jouer en plein écran comme une vraie appli.</p>
+      </details>
+    </div>
+  </div>
+
+  <div id="pause" class="hidden">
+    <div class="pause-card">
+      <div class="big">Clique pour reprendre</div>
+      <button id="pause-invite" class="ghost">Inviter des potes 🔗</button>
+      <button id="pause-quit" class="ghost">Quitter la partie</button>
+    </div>
+  </div>
+  <div id="rotate" class="hidden">↻ Tourne ton téléphone en mode paysage</div>
+
+  <script type="module" src="dist/main.js"></script>
+</body>
+</html>

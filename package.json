@@ -1,0 +1,18 @@
+{
+  "name": "lordfall",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LORDFALL - shooter multijoueur cross-play (PC, Android, iOS) dans le navigateur",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild client/src/main.js --bundle --format=esm --minify --sourcemap --target=es2020 --outfile=client/dist/main.js",
+    "dev": "npm run build && node server/index.js",
+    "start": "node server/index.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0",
+    "ws": "^8.23.2"
+  }
+}

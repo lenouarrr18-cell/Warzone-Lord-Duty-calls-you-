@@ -1,0 +1,9 @@
+# Déploiement gratuit sur Render (https://render.com) — voir docs/DEPLOIEMENT.md
+services:
+  - type: web
+    name: lordfall
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /health

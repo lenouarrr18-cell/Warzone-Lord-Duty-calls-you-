@@ -1,0 +1,518 @@
+// LORDFALL — client : boucle de jeu, prédiction locale, interpolation des autres joueurs.
+import * as THREE from 'three';
+import { buildMap } from '../../shared/map.js';
+import * as C from '../../shared/constants.js';
+import { WEAPONS, WEAPON_ORDER, dirFromAngles } from '../../shared/weapons.js';
+import { stepPhysics, raycastBoxes, rayGround, rayPlayer } from '../../shared/physics.js';
+import { Net } from './net.js';
+import { Input } from './input.js';
+import { buildWorld } from './world.js';
+import { createSoldier, createViewModel, makeCrown } from './models.js';
+import { Hud, esc } from './hud.js';
+import { Sfx } from './audio.js';
+import { Effects } from './effects.js';
+
+const $ = (id) => document.getElementById(id);
+const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+document.body.classList.toggle('touch', isTouch);
+
+// ---------- Rendu ----------
+const canvas = $('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouch ? 1.5 : 2));
+renderer.shadowMap.enabled = !isTouch;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 500);
+camera.rotation.order = 'YXZ';
+scene.add(camera);
+
+function resize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  $('rotate').classList.toggle('hidden', !(isTouch && h > w && playing));
+}
+window.addEventListener('resize', resize);
+
+const map = buildMap(C.MAP_SEED);
+const world = buildWorld(scene, map, { shadows: !isTouch });
+const hud = new Hud();
+const sfx = new Sfx();
+const fx = new Effects(scene);
+const input = new Input(canvas, $('touch'), isTouch);
+const view = createViewModel();
+camera.add(view.group);
+
+// ---------- État ----------
+const settings = {
+  sens: Number(localStorage.getItem('lf_sens')) || 1,
+};
+let net = null;
+let myId = null;
+let playing = false;
+let winTribute = C.WIN_TRIBUTE;
+const me = {
+  x: 0, y: 0, z: 0, vy: 0, onGround: true, yaw: 0, pitch: 0,
+  alive: false, hp: 100, weapon: 'rifle', ammo: {}, reloadUntil: 0, lastShot: 0,
+  aiming: false, speed: 0,
+};
+for (const k of WEAPON_ORDER) me.ammo[k] = WEAPONS[k].mag;
+const remotes = new Map();
+const roster = new Map();
+let game = { l: null, c: null, cp: 0, ct: 0, ph: 'play' };
+let sendAcc = 0;
+let deathCam = 0;
+let lastFired = false;
+let killerId = null;
+
+const nameOf = (id) => roster.get(id)?.name ?? '???';
+const colorOf = (id) => roster.get(id)?.color ?? '#ffffff';
+const feedName = (id) => `<b style="color:${colorOf(id)}">${esc(nameOf(id))}</b>`;
+
+// ---------- Menu ----------
+const BOT_LIKE = ['Loup', 'Faucon', 'Viper', 'Titan', 'Spectre', 'Rogue', 'Orage', 'Lynx'];
+const params = new URLSearchParams(location.search);
+$('name').value = localStorage.getItem('lf_name') || `${BOT_LIKE[Math.floor(Math.random() * BOT_LIKE.length)]}${Math.floor(Math.random() * 90 + 10)}`;
+$('room').value = params.get('room') || localStorage.getItem('lf_room') || 'public';
+$('sens').value = settings.sens;
+$('sens').addEventListener('input', (e) => {
+  settings.sens = Number(e.target.value);
+  localStorage.setItem('lf_sens', settings.sens);
+});
+
+function inviteLink() {
+  const room = $('room').value.trim() || 'public';
+  return `${location.origin}${location.pathname}?room=${encodeURIComponent(room)}`;
+}
+async function copyInvite(btn) {
+  const link = inviteLink();
+  try {
+    if (navigator.share && isTouch) await navigator.share({ title: 'LORDFALL', text: 'Viens prendre le trône avec moi !', url: link });
+    else { await navigator.clipboard.writeText(link); btn.textContent = 'Lien copié ✔'; }
+  } catch {
+    prompt('Copie ce lien et envoie-le à tes potes :', link);
+  }
+  setTimeout(() => { btn.textContent = 'Inviter des potes 🔗'; }, 2000);
+}
+$('invite').addEventListener('click', (e) => copyInvite(e.currentTarget));
+$('pause-invite').addEventListener('click', (e) => { e.stopPropagation(); copyInvite(e.currentTarget); });
+
+$('play').addEventListener('click', start);
+$('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); });
+
+function start() {
+  if (net) return;
+  sfx.unlock();
+  const name = $('name').value.trim().slice(0, 16) || 'Soldat';
+  const room = ($('room').value.trim() || 'public').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 20) || 'public';
+  $('room').value = room;
+  localStorage.setItem('lf_name', name);
+  localStorage.setItem('lf_room', room);
+  history.replaceState(null, '', `?room=${encodeURIComponent(room)}`);
+  $('menu-status').textContent = 'Connexion…';
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  net = new Net(`${proto}://${location.host}/ws?room=${encodeURIComponent(room)}`, handlers(name));
+}
+
+function enterGame() {
+  playing = true;
+  input.enabled = true;
+  $('menu').classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  $('room-tag').textContent = `Salle : ${$('room').value}`;
+  if (isTouch) {
+    $('touch').classList.remove('hidden');
+    const el = document.documentElement;
+    el.requestFullscreen?.().then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {});
+  } else {
+    canvas.requestPointerLock?.();
+  }
+  resize();
+}
+
+function leaveGame(reason) {
+  playing = false;
+  input.enabled = false;
+  net = null;
+  myId = null;
+  for (const r of remotes.values()) { scene.remove(r.model.group); r.model.dispose(); }
+  remotes.clear();
+  roster.clear();
+  $('menu').classList.remove('hidden');
+  $('hud').classList.add('hidden');
+  $('touch').classList.add('hidden');
+  $('pause').classList.add('hidden');
+  $('menu-status').textContent = reason;
+  hud.hideDeath();
+  me.alive = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  menuCam();
+}
+
+// Souris verrouillée = en jeu ; sinon écran pause.
+document.addEventListener('pointerlockchange', () => {
+  if (isTouch) return;
+  const locked = document.pointerLockElement === canvas;
+  $('pause').classList.toggle('hidden', locked || !playing);
+});
+$('pause').addEventListener('click', () => canvas.requestPointerLock?.());
+$('pause-quit').addEventListener('click', (e) => { e.stopPropagation(); net?.close(); });
+
+// ---------- Réseau ----------
+function handlers(name) {
+  return {
+    open() { net.send({ t: 'join', name }); },
+    close(e) { leaveGame(e.code === 4000 ? 'Salle pleine (16 joueurs max).' : 'Déconnecté du serveur.'); },
+    welcome(m) {
+      myId = m.id;
+      winTribute = m.win;
+      enterGame();
+    },
+    spawn(m) {
+      me.x = m.x; me.y = m.y; me.z = m.z; me.vy = 0; me.yaw = m.yaw; me.pitch = 0;
+      me.alive = true; me.hp = C.MAX_HP; me.reloadUntil = 0;
+      for (const k of WEAPON_ORDER) me.ammo[k] = WEAPONS[k].mag;
+      deathCam = 0;
+      killerId = null;
+      hud.hideDeath();
+    },
+    correct(m) { me.x = m.x; me.y = m.y; me.z = m.z; me.vy = 0; },
+    snap(m) {
+      game = m.g;
+      const seen = new Set();
+      for (const [id, x, y, z, yaw, pitch, hp, alive, widx] of m.p) {
+        seen.add(id);
+        if (id === myId) {
+          me.hp = hp;
+          if (!alive && me.alive) me.alive = false;
+          continue;
+        }
+        let r = remotes.get(id);
+        if (!r) {
+          const model = createSoldier(colorOf(id));
+          model.setName(nameOf(id));
+          scene.add(model.group);
+          r = { model, buf: [], alive: true, hp: 100, widx: 0, name: nameOf(id), pos: new THREE.Vector3(x, y, z), lastPos: new THREE.Vector3(x, y, z), yaw, pitch };
+          remotes.set(id, r);
+        }
+        r.buf.push({ t: m.st, x, y, z, yaw, pitch });
+        if (r.buf.length > 30) r.buf.shift();
+        if (!r.alive && alive) r.buf = [{ t: m.st, x, y, z, yaw, pitch }]; // réapparition : pas d'interpolation
+        r.alive = !!alive;
+        r.hp = hp;
+        if (r.widx !== widx) { r.widx = widx; r.model.setWeapon(widx); }
+      }
+      for (const [id, r] of remotes) {
+        if (!seen.has(id)) { scene.remove(r.model.group); r.model.dispose(); remotes.delete(id); }
+      }
+    },
+    roster(m) {
+      roster.clear();
+      for (const [id, name, color, bot, kills, deaths, tribute] of m.p) {
+        roster.set(id, { id, name, color, bot: !!bot, kills, deaths, tribute });
+      }
+      for (const [id, r] of remotes) {
+        const n = nameOf(id);
+        if (r.name !== n) { r.name = n; r.model.setName(n); }
+      }
+    },
+    shot(m) {
+      const o = new THREE.Vector3(...m.o);
+      const e = new THREE.Vector3(...m.e);
+      const r = remotes.get(m.id);
+      if (r) o.set(r.pos.x, r.pos.y + 1.3, r.pos.z);
+      fx.tracer(o, e, m.w === 'sniper' ? '#9fd8ff' : '#ffe08a');
+      if (!m.h) fx.impact(e);
+      sfx.shot(m.w, Math.hypot(o.x - me.x, o.z - me.z));
+    },
+    hit(m) {
+      hud.hitmarker(m.head, m.kill);
+      sfx.hit(m.head);
+    },
+    hurt(m) {
+      hud.hurt();
+      sfx.hurt();
+    },
+    kill(m) {
+      const icon = m.reg ? ' 👑⚔ ' : m.head ? ' 🎯 ' : ' ☠ ';
+      hud.feed(`${feedName(m.k)}${icon}${feedName(m.v)}`);
+      if (m.v === myId) {
+        me.alive = false;
+        killerId = m.k;
+        hud.showDeath(`Éliminé par ${nameOf(m.k)}`, m.reg ? 'Ton règne est terminé… Réapparition dans 3 s' : 'Réapparition dans 3 s');
+        input.resetAim();
+      }
+      if (m.k === myId) {
+        sfx.kill();
+        if (m.reg) hud.banner(`👑 RÉGICIDE ! +${C.REGICIDE_BONUS + C.KILL_TRIBUTE} tribut`, 'gold');
+        else hud.banner(`${m.head ? 'TIR À LA TÊTE · ' : ''}${nameOf(m.v)} éliminé · +${C.KILL_TRIBUTE}`, 'small');
+      } else if (m.reg) {
+        hud.banner(`⚔ ${nameOf(m.v)} a été détrôné par ${nameOf(m.k)} !`, 'small');
+      }
+    },
+    crown(m) {
+      sfx.crown();
+      hud.banner(m.id === myId ? '👑 TU ES LE NOUVEAU SEIGNEUR !' : `👑 ${m.name} EST LE NOUVEAU SEIGNEUR`, 'gold');
+      hud.feed(`${feedName(m.id)} s'empare du trône 👑`);
+    },
+    dethrone(m) {
+      if (m.id === myId) { sfx.alarm(); hud.banner('⚠ ON TE PREND TON TRÔNE !', 'red'); }
+      hud.feed(`${feedName(m.by)} renverse ${feedName(m.id)}`);
+    },
+    win(m) {
+      sfx.crown();
+      hud.banner(m.id === myId ? '🏆 VICTOIRE ! LA COURONNE EST À TOI' : `🏆 ${m.name} REMPORTE LA COURONNE`, 'gold big');
+      hud.showDeath(m.id === myId ? '🏆 VICTOIRE ROYALE' : `${m.name} règne sur la forteresse`, `Nouvelle manche dans ${C.ROUND_END_DELAY} s`);
+    },
+    round() {
+      hud.hideDeath();
+      hud.banner('NOUVELLE MANCHE — PRENEZ LE TRÔNE !', 'small');
+    },
+    feed(m) { hud.feed(esc(m.msg)); },
+  };
+}
+
+// ---------- Tir local ----------
+const tmpV = new THREE.Vector3();
+const tmpV2 = new THREE.Vector3();
+
+function currentSpread() {
+  const w = WEAPONS[me.weapon];
+  const moving = me.speed > 1 || !me.onGround;
+  let s = w.spread + (moving ? w.spreadMove : 0);
+  if (me.aiming) s *= w.adsMult;
+  return s;
+}
+
+function gauss() { return (Math.random() + Math.random() + Math.random() - 1.5) / 1.5; }
+
+function shoot() {
+  const w = WEAPONS[me.weapon];
+  const now = performance.now();
+  me.lastShot = now;
+  me.ammo[me.weapon]--;
+  const spread = currentSpread();
+  const o = [me.x, me.y + C.EYE_HEIGHT, me.z];
+  const d = dirFromAngles(me.yaw + gauss() * spread, me.pitch + gauss() * spread);
+  let t = Math.min(raycastBoxes(o, d, map.boxes, w.range), rayGround(o, d), w.range);
+  let hitPlayer = false;
+  for (const r of remotes.values()) {
+    if (!r.alive) continue;
+    const h = rayPlayer(o, d, r.pos.x, r.pos.y, r.pos.z);
+    if (h && h.t < t) { t = h.t; hitPlayer = true; }
+  }
+  const end = tmpV2.set(o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t);
+  view.muzzle.getWorldPosition(tmpV);
+  fx.tracer(tmpV, end, me.weapon === 'sniper' ? '#9fd8ff' : '#ffe08a');
+  if (!hitPlayer && t < w.range) fx.impact(end);
+  net.send({ t: 'shoot', w: me.weapon, o, d: d.map((v) => Math.round(v * 10000) / 10000), ct: Math.round(net.serverNow() - C.INTERP_DELAY) });
+  sfx.shot(me.weapon, 0);
+  view.fire();
+  me.pitch = Math.min(1.5, me.pitch + w.kick);
+  me.yaw += (Math.random() - 0.5) * w.kick * 0.6;
+}
+
+function startReload() {
+  const w = WEAPONS[me.weapon];
+  if (me.reloadUntil || me.ammo[me.weapon] >= w.mag) return;
+  me.reloadUntil = performance.now() + w.reload * 1000;
+  net.send({ t: 'reload' });
+  sfx.reload();
+}
+
+function setWeapon(id) {
+  if (me.weapon === id) return;
+  me.weapon = id;
+  me.reloadUntil = 0;
+  view.setWeapon(id);
+  net.send({ t: 'weapon', w: id });
+}
+
+// ---------- Interpolation ----------
+function lerpAngle(a, b, k) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return a + d * k;
+}
+
+function updateRemotes(dt) {
+  const renderT = net ? net.serverNow() - C.INTERP_DELAY : 0;
+  for (const [id, r] of remotes) {
+    const b = r.buf;
+    if (!b.length) continue;
+    let s;
+    if (renderT <= b[0].t) s = b[0];
+    else if (renderT >= b[b.length - 1].t) s = b[b.length - 1];
+    else {
+      for (let i = b.length - 2; i >= 0; i--) {
+        if (b[i].t <= renderT) {
+          const a = b[i];
+          const c = b[i + 1];
+          const k = (renderT - a.t) / (c.t - a.t || 1);
+          s = { x: a.x + (c.x - a.x) * k, y: a.y + (c.y - a.y) * k, z: a.z + (c.z - a.z) * k, yaw: lerpAngle(a.yaw, c.yaw, k), pitch: a.pitch + (c.pitch - a.pitch) * k };
+          break;
+        }
+      }
+    }
+    r.lastPos.copy(r.pos);
+    r.pos.set(s.x, s.y, s.z);
+    const speed = dt > 0 ? Math.hypot(r.pos.x - r.lastPos.x, r.pos.z - r.lastPos.z) / dt : 0;
+    const g = r.model.group;
+    g.position.copy(r.pos);
+    g.rotation.y = s.yaw;
+    if (r.alive) {
+      g.rotation.z = 0;
+      r.model.animate(dt, Math.min(speed, 10), s.pitch);
+    } else {
+      g.rotation.z = Math.PI / 2;
+      g.position.y = r.pos.y + 0.3;
+    }
+    const isLord = game.l === id && r.alive;
+    r.model.crown.visible = isLord;
+    const dist = Math.hypot(r.pos.x - me.x, r.pos.z - me.z);
+    if (isLord) {
+      r.model.crown.rotation.y += dt * 2;
+      r.model.crown.scale.setScalar(Math.max(1, dist / 14));
+      r.model.crown.position.y = 2.6 + Math.max(0, dist / 14 - 1) * 0.3;
+    }
+    r.model.label.visible = r.alive && dist < 45;
+  }
+}
+
+// ---------- Boucle principale ----------
+let last = performance.now();
+let fpsAcc = 0;
+let fpsN = 0;
+
+function update(dt) {
+  const inp = input.poll();
+  const w = WEAPONS[me.weapon];
+  const now = performance.now();
+
+  // Regard
+  const zoomK = me.aiming ? w.zoomSens : 1;
+  me.yaw -= inp.lookX * 0.0022 * settings.sens * zoomK;
+  me.pitch -= inp.lookY * 0.0022 * settings.sens * zoomK;
+  me.pitch = Math.max(-1.5, Math.min(1.5, me.pitch));
+
+  if (playing && me.alive && game.ph === 'play') {
+    // Déplacement (prédiction locale, même physique que le serveur)
+    let f = inp.moveY;
+    let s = inp.moveX;
+    const len = Math.hypot(f, s);
+    if (len > 1) { f /= len; s /= len; }
+    me.aiming = inp.aim && !me.reloadUntil;
+    const sprint = inp.sprint && f > 0.3 && !me.aiming && !inp.fire;
+    let speed = sprint ? C.SPRINT_SPEED : C.WALK_SPEED;
+    if (me.aiming) speed *= 0.55;
+    const fx_ = -Math.sin(me.yaw), fz_ = -Math.cos(me.yaw);
+    const rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw);
+    const mx = (fx_ * f + rx * s) * speed;
+    const mz = (fz_ * f + rz * s) * speed;
+    const px = me.x, pz = me.z;
+    stepPhysics(me, map.boxes, dt, mx, mz, inp.jump);
+    me.speed = Math.hypot(me.x - px, me.z - pz) / dt;
+
+    // Armes
+    if (inp.weapon >= 0) setWeapon(WEAPON_ORDER[inp.weapon]);
+    if (inp.swap) setWeapon(WEAPON_ORDER[(WEAPON_ORDER.indexOf(me.weapon) + 1) % WEAPON_ORDER.length]);
+    if (inp.reload) startReload();
+    if (me.reloadUntil && now >= me.reloadUntil) { me.ammo[me.weapon] = w.mag; me.reloadUntil = 0; }
+    const wantFire = w.auto ? inp.fire : (inp.firePressed || (inp.fire && !lastFired));
+    lastFired = inp.fire;
+    if (wantFire && !me.reloadUntil) {
+      if (me.ammo[me.weapon] > 0) {
+        if (now - me.lastShot >= 60000 / w.rpm) shoot();
+      } else if (inp.firePressed || !w.auto) { sfx.empty(); startReload(); }
+      else startReload();
+    }
+  } else {
+    me.aiming = false;
+    me.speed = 0;
+  }
+
+  // Caméra
+  const WEAPON = WEAPONS[me.weapon];
+  if (me.alive || !playing) {
+    camera.position.set(me.x, me.y + C.EYE_HEIGHT, me.z);
+    camera.rotation.set(me.pitch, me.yaw, 0);
+  } else {
+    // Caméra de mort : on prend de la hauteur et on regarde son tueur.
+    deathCam = Math.min(1, deathCam + dt * 0.8);
+    camera.position.set(me.x, me.y + C.EYE_HEIGHT * (1 - deathCam * 0.6) + deathCam * 4, me.z);
+    const k = killerId != null ? remotes.get(killerId) : null;
+    if (k) {
+      tmpV.copy(k.pos).add(new THREE.Vector3(0, 1.2, 0));
+      const dx = tmpV.x - camera.position.x, dy = tmpV.y - camera.position.y, dz = tmpV.z - camera.position.z;
+      const ty = Math.atan2(-dx, -dz);
+      const tp = Math.atan2(dy, Math.hypot(dx, dz));
+      me.yaw = lerpAngle(me.yaw, ty, Math.min(1, dt * 3));
+      me.pitch += (tp - me.pitch) * Math.min(1, dt * 3);
+    }
+    camera.rotation.set(me.pitch, me.yaw, 0);
+  }
+  const targetFov = me.aiming ? WEAPON.zoomFov : 75;
+  camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14);
+  camera.updateProjectionMatrix();
+  const scoped = me.aiming && me.weapon === 'sniper' && camera.fov < 35;
+  view.group.visible = me.alive && !scoped;
+  view.update(dt, { speed: me.speed, aiming: me.aiming, onGround: me.onGround, reloading: !!me.reloadUntil });
+
+  // Envoi de l'état
+  if (playing && net && me.alive) {
+    sendAcc += dt;
+    if (sendAcc >= 1 / C.STATE_RATE) {
+      sendAcc = 0;
+      net.send({ t: 'state', x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, z: Math.round(me.z * 100) / 100, yaw: Math.round(me.yaw * 1000) / 1000, pitch: Math.round(me.pitch * 1000) / 1000 });
+    }
+  }
+
+  updateRemotes(dt);
+  world.update(dt, game, colorOf);
+  fx.update(dt);
+  if (playing) {
+    hud.update(dt, {
+      me, game, roster, myId, winTribute, weapon: WEAPON,
+      reloading: !!me.reloadUntil, scoped, spread: currentSpread(),
+      showScore: inp.score, ping: Math.round(net?.rtt ?? 0),
+    });
+  }
+}
+
+function frame(t) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (t - last) / 1000);
+  last = t;
+  update(dt);
+  renderer.render(scene, camera);
+  fpsAcc += dt; fpsN++;
+  if (fpsAcc >= 1) {
+    $('fps').textContent = `${fpsN} FPS`;
+    fpsAcc = 0; fpsN = 0;
+  }
+}
+
+// Vue d'ambiance derrière le menu : la caméra tourne autour de la forteresse.
+let menuAngle = 0;
+const menuCam = () => {
+  if (playing) return;
+  if (window.__lf?.hold) { requestAnimationFrame(menuCam); return; }
+  menuAngle += 0.0015;
+  me.x = Math.sin(menuAngle) * 38;
+  me.z = Math.cos(menuAngle) * 38;
+  me.y = 10;
+  me.yaw = menuAngle;
+  me.pitch = -0.28;
+  requestAnimationFrame(menuCam);
+};
+menuCam();
+resize();
+if (params.has('debug')) window.__lf = { me, remotes, camera, scene, createSoldier, makeCrown, hold: false };
+requestAnimationFrame(frame);

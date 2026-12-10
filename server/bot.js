@@ -1,0 +1,188 @@
+// IA des bots : ils comblent les salles quand on est peu, visent le trône et chassent le Seigneur.
+import * as C from '../shared/constants.js';
+import { FORT_HALF, MAP_HALF } from '../shared/map.js';
+import { stepPhysics, raycastBoxes, collidesAny } from '../shared/physics.js';
+import { dirFromAngles } from '../shared/weapons.js';
+
+function angleDiff(a, b) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+function turnToward(a, b, maxStep) {
+  const d = angleDiff(a, b);
+  return a + Math.max(-maxStep, Math.min(maxStep, d));
+}
+function gauss() {
+  return (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
+}
+const isInsideFort = (x, z) => Math.max(Math.abs(x), Math.abs(z)) < FORT_HALF - 0.8;
+
+export class BotBrain {
+  constructor() {
+    this.skill = 0.35 + Math.random() * 0.5;
+    this.reset();
+  }
+
+  reset() {
+    this.target = null;
+    this.nextThink = 0;
+    this.waypoint = null;
+    this.reactAt = 0;
+    this.strafe = Math.random() < 0.5 ? 1 : -1;
+    this.strafeSwitch = 0;
+    this.stuckCheckAt = 0;
+    this.lastPos = null;
+    this.stuck = 0;
+    this.jumpNext = false;
+  }
+
+  onHurt(attackerId) {
+    if (!this.target) {
+      this.target = attackerId;
+      this.reactAt = performance.now() + 250 + (1 - this.skill) * 400;
+    }
+  }
+
+  canSee(room, b, q) {
+    const ex = b.x, ey = b.y + C.EYE_HEIGHT, ez = b.z;
+    const dx = q.x - ex, dy = q.y + 1.3 - ey, dz = q.z - ez;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist > 80) return false;
+    const d = [dx / dist, dy / dist, dz / dist];
+    return raycastBoxes([ex, ey, ez], d, room.map.boxes, dist) >= dist - 0.3;
+  }
+
+  think(room, b, t) {
+    let best = null;
+    let bestScore = Infinity;
+    for (const q of room.players.values()) {
+      if (q === b || !q.alive || t < q.protectUntil) continue;
+      const dist = Math.hypot(q.x - b.x, q.z - b.z);
+      if (dist > 80) continue;
+      const yawTo = Math.atan2(-(q.x - b.x), -(q.z - b.z));
+      const inFov = Math.abs(angleDiff(b.yaw, yawTo)) < 1.1 || dist < 12 || q.id === this.target;
+      if (!inFov || !this.canSee(room, b, q)) continue;
+      const score = dist * (q.id === room.lordId ? 0.5 : 1) * (q.isBot ? 1.3 : 1);
+      if (score < bestScore) { bestScore = score; best = q; }
+    }
+    const newTarget = best ? best.id : null;
+    if (newTarget && newTarget !== this.target) {
+      this.reactAt = t + 300 + (1 - this.skill) * 550;
+    }
+    this.target = newTarget;
+
+    if (!this.waypoint || Math.hypot(this.waypoint.x - b.x, this.waypoint.z - b.z) < 2.5) {
+      this.pickWaypoint(room, b);
+    }
+  }
+
+  pickWaypoint(room, b) {
+    const toThrone = room.lordId === b.id ? 0.95 : room.lordId ? 0.55 : 0.4;
+    if (Math.random() < toThrone) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * 4.5;
+      this.waypoint = { x: Math.cos(a) * r, z: Math.sin(a) * r };
+      return;
+    }
+    for (let i = 0; i < 15; i++) {
+      const x = (Math.random() * 2 - 1) * (MAP_HALF - 6);
+      const z = (Math.random() * 2 - 1) * (MAP_HALF - 6);
+      if (!collidesAny(room.map.boxes, x, 0.01, z) && !collidesAny(room.map.boxes, x + 1, 0.01, z + 1)) {
+        this.waypoint = { x, z };
+        return;
+      }
+    }
+    this.waypoint = { x: 0, z: 0 };
+  }
+
+  // Passe par les portes pour entrer / sortir de la forteresse.
+  route(b, dest) {
+    const F = FORT_HALF;
+    const inB = isInsideFort(b.x, b.z);
+    const inD = isInsideFort(dest.x, dest.z);
+    if (inB === inD) return dest;
+    const ref = inB ? dest : b;
+    const horizontal = Math.abs(ref.x) > Math.abs(ref.z);
+    const sign = horizontal ? Math.sign(ref.x) || 1 : Math.sign(ref.z) || 1;
+    const outside = horizontal ? { x: sign * (F + 3), z: 0 } : { x: 0, z: sign * (F + 3) };
+    const inside = horizontal ? { x: sign * (F - 3), z: 0 } : { x: 0, z: sign * (F - 3) };
+    const near = (p) => Math.hypot(p.x - b.x, p.z - b.z) < 2;
+    const lateral = horizontal ? Math.abs(b.z) : Math.abs(b.x);
+    if (lateral < 1.6) return inB ? outside : inside; // aligné avec la porte : on traverse
+    if (inB) return near(inside) ? outside : inside;
+    return near(outside) ? inside : outside;
+  }
+
+  update(room, b, dt, t) {
+    if (t >= this.nextThink) {
+      this.nextThink = t + 140 + Math.random() * 120;
+      this.think(room, b, t);
+    }
+    let mx = 0;
+    let mz = 0;
+    const target = this.target ? room.players.get(this.target) : null;
+    const fx = -Math.sin(b.yaw), fz = -Math.cos(b.yaw);
+    const rx = Math.cos(b.yaw), rz = -Math.sin(b.yaw);
+
+    if (target && target.alive) {
+      const ex = b.x, ey = b.y + C.EYE_HEIGHT, ez = b.z;
+      const dx = target.x - ex, dy = target.y + 1.15 - ey, dz = target.z - ez;
+      const flat = Math.hypot(dx, dz);
+      const dist = Math.hypot(flat, dy);
+      const wantYaw = Math.atan2(-dx, -dz);
+      const wantPitch = Math.atan2(dy, flat);
+      b.yaw = turnToward(b.yaw, wantYaw, (2.5 + this.skill * 5) * dt);
+      b.pitch += (wantPitch - b.pitch) * Math.min(1, dt * 7);
+      if (t > this.strafeSwitch) {
+        this.strafe = -this.strafe;
+        this.strafeSwitch = t + 500 + Math.random() * 1100;
+      }
+      // Sur le trône, on se bat sans le quitter.
+      const holding = Math.hypot(b.x, b.z) < C.CAPTURE_RADIUS - 1.5 && this.waypoint && Math.hypot(this.waypoint.x, this.waypoint.z) < C.CAPTURE_RADIUS;
+      const fwd = holding ? 0 : dist > 32 ? 1 : dist < 7 ? -0.6 : 0;
+      const st = holding ? 0.35 : 0.8;
+      mx = (fx * fwd + rx * this.strafe * st) * C.WALK_SPEED;
+      mz = (fz * fwd + rz * this.strafe * st) * C.WALK_SPEED;
+      const err = Math.abs(angleDiff(b.yaw, wantYaw));
+      if (t >= this.reactAt && err < 0.18 && this.canSee(room, b, target)) {
+        const spread = 0.045 - this.skill * 0.03 + dist * 0.0005;
+        const d = dirFromAngles(b.yaw + gauss() * spread, b.pitch + gauss() * spread);
+        b.weapon = 'rifle';
+        room.tryFire(b, [ex, ey, ez], d, null);
+      }
+    } else {
+      this.target = null;
+      if (this.waypoint) {
+        const goal = this.route(b, this.waypoint);
+        const dx = goal.x - b.x, dz = goal.z - b.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.3) {
+          const sp = dist > 25 ? C.SPRINT_SPEED : C.WALK_SPEED;
+          mx = (dx / dist) * sp;
+          mz = (dz / dist) * sp;
+          b.yaw = turnToward(b.yaw, Math.atan2(-dx, -dz), 5 * dt);
+        }
+        b.pitch *= 0.9;
+      }
+    }
+
+    // Détection de blocage.
+    let jump = false;
+    if (t >= this.stuckCheckAt) {
+      const moving = Math.hypot(mx, mz) > 1;
+      if (this.lastPos && moving && Math.hypot(b.x - this.lastPos.x, b.z - this.lastPos.z) < 0.6) {
+        this.stuck++;
+        jump = true;
+        this.strafe = -this.strafe;
+        if (this.stuck >= 2) { this.pickWaypoint(room, b); this.stuck = 0; }
+      } else {
+        this.stuck = 0;
+      }
+      this.lastPos = { x: b.x, z: b.z };
+      this.stuckCheckAt = t + 800;
+    }
+    stepPhysics(b, room.map.boxes, dt, mx, mz, jump);
+  }
+}

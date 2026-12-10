@@ -112,7 +112,15 @@ Ni le réalisme de CoD (trop cher, trop lourd sur mobile), ni le cartoon de Fort
 
 ## 6. Architecture technique
 
-### Moteur — recommandation : **Unity 6 (URP)**
+### Décision pour le démarrage : **jeu web (Three.js + Node.js)**
+
+Objectif n°1 : jouer **tout de suite** entre potes, gratuitement, sur PC, Android et iPhone.
+Le navigateur est la seule plateforme qui coche tout sans store, sans frais de compte développeur
+et sans validation : un lien suffit. Le prototype v0.1 est construit comme ça (voir README).
+Quand on visera les stores, le même jeu pourra être emballé en appli (Capacitor) ;
+si on a besoin de bien plus de puissance graphique, on portera vers Unity, comme décrit ci-dessous.
+
+### Moteur pour la version « grand public » : **Unity 6 (URP)**
 | | Unity 6 | Unreal Engine 5 | Godot 4 |
 |---|---|---|---|
 | Mobile | ✅ excellent | ⚠️ possible mais lourd | ⚠️ correct |
