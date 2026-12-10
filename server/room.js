@@ -2,7 +2,7 @@
 import { buildMap, FORT_HALF } from '../shared/map.js';
 import * as C from '../shared/constants.js';
 import { WEAPONS, WEAPON_ORDER, damageAt } from '../shared/weapons.js';
-import { raycastBoxes, rayGround, rayPlayer } from '../shared/physics.js';
+import { raycastBoxes, rayGround, rayPlayer, stepProjectile, surfaceHeight } from '../shared/physics.js';
 import { BotBrain } from './bot.js';
 
 const COLORS = [
@@ -39,6 +39,9 @@ export class Room {
     this.endAt = 0;
     this.emptySince = now();
     this.rosterTimer = 0;
+    this.nades = [];
+    this.shells = [];
+    this.nadeId = 1;
   }
 
   humanCount() {
@@ -59,6 +62,7 @@ export class Room {
       hp: C.MAX_HP, alive: false, respawnAt: 0, protectUntil: 0,
       weapon: 'rifle', ammo: {}, reloadUntil: 0, lastShot: 0,
       kills: 0, deaths: 0, tribute: 0,
+      nades: C.NADE_COUNT, lastNade: 0, strikeReady: 0, radarReady: 0,
       history: [], lastStateAt: now(), msgBudget: 0,
       brain: isBot ? new BotBrain() : null,
     };
@@ -130,6 +134,7 @@ export class Room {
     p.protectUntil = t + C.SPAWN_PROTECTION * 1000;
     p.reloadUntil = 0;
     for (const k of WEAPON_ORDER) p.ammo[k] = WEAPONS[k].mag;
+    p.nades = C.NADE_COUNT;
     p.history = [];
     p.lastStateAt = t;
     if (p.brain) p.brain.reset();
@@ -144,6 +149,11 @@ export class Room {
       case 'state': return this.onState(p, msg);
       case 'shoot': return this.onShoot(p, msg);
       case 'reload': return this.startReload(p);
+      case 'nade': return this.onNade(p, msg);
+      case 'power':
+        if (Number.isFinite(msg.x) && Number.isFinite(msg.z)) this.usePower(p, msg.p, msg.x, msg.z);
+        else this.usePower(p, msg.p, p.x, p.z);
+        return;
       case 'weapon':
         if (WEAPONS[msg.w] && p.weapon !== msg.w) { p.weapon = msg.w; p.reloadUntil = 0; }
         return;
@@ -249,34 +259,132 @@ export class Room {
     return q;
   }
 
-  damage(target, attacker, amount, head) {
+  damage(target, attacker, amount, head, cause = 'gun', src = null) {
     const t = now();
-    if (t < target.protectUntil) return;
+    if (!target.alive || t < target.protectUntil) return;
     target.hp -= amount;
     const kill = target.hp <= 0;
-    this.send(attacker, { t: 'hit', v: target.id, dmg: Math.round(amount), head: head ? 1 : 0, kill: kill ? 1 : 0 });
-    this.send(target, { t: 'hurt', by: attacker.id, dmg: Math.round(amount), fx: r2(attacker.x), fz: r2(attacker.z) });
-    if (target.brain) target.brain.onHurt(attacker.id);
-    if (kill) this.kill(target, attacker, head);
+    if (attacker !== target) this.send(attacker, { t: 'hit', v: target.id, dmg: Math.round(amount), head: head ? 1 : 0, kill: kill ? 1 : 0 });
+    const sx = src ? src[0] : attacker.x;
+    const sz = src ? src[2] : attacker.z;
+    this.send(target, { t: 'hurt', by: attacker.id, dmg: Math.round(amount), fx: r2(sx), fz: r2(sz) });
+    if (target.brain && attacker !== target) target.brain.onHurt(attacker.id);
+    if (kill) this.kill(target, attacker, head, cause);
   }
 
-  kill(victim, killer, head) {
+  kill(victim, killer, head, cause = 'gun') {
     victim.alive = false;
     victim.hp = 0;
     victim.deaths++;
     victim.respawnAt = now() + C.RESPAWN_TIME * 1000;
     const regicide = this.lordId === victim.id;
-    killer.kills++;
-    killer.tribute += C.KILL_TRIBUTE;
+    const self = killer === victim;
+    if (!self) {
+      killer.kills++;
+      killer.tribute += C.KILL_TRIBUTE;
+    }
     if (regicide) {
-      killer.tribute += C.REGICIDE_BONUS;
+      if (!self) killer.tribute += C.REGICIDE_BONUS;
       this.lordId = null;
       this.capper = null;
       this.capProgress = 0;
     }
-    this.broadcast({ t: 'kill', k: killer.id, v: victim.id, head: head ? 1 : 0, reg: regicide ? 1 : 0 });
+    this.broadcast({ t: 'kill', k: killer.id, v: victim.id, head: head ? 1 : 0, reg: regicide ? 1 : 0, c: cause });
     this.broadcastRoster();
     this.checkWin(killer);
+  }
+
+  // ---------- Grenades et explosions ----------
+  onNade(p, m) {
+    if (!Array.isArray(m.o) || !Array.isArray(m.d) || ![...m.o, ...m.d].every(Number.isFinite)) return;
+    const eye = [p.x, p.y + C.EYE_HEIGHT, p.z];
+    const o = Math.hypot(m.o[0] - eye[0], m.o[1] - eye[1], m.o[2] - eye[2]) < 2 ? m.o : eye;
+    const len = Math.hypot(m.d[0], m.d[1], m.d[2]);
+    if (len < 0.5) return;
+    this.throwNade(p, o, [m.d[0] / len, m.d[1] / len, m.d[2] / len]);
+  }
+
+  throwNade(p, o, d) {
+    const t = now();
+    if (this.phase !== 'play' || !p.alive || p.nades <= 0 || t - p.lastNade < 900) return false;
+    p.nades--;
+    p.lastNade = t;
+    let x = o[0] + d[0] * 0.6, y = o[1] + d[1] * 0.6, z = o[2] + d[2] * 0.6;
+    if (raycastBoxes(o, d, this.map.boxes, 0.7) < 0.7) { [x, y, z] = o; }
+    this.nades.push({
+      id: this.nadeId++, owner: p.id, x, y, z,
+      vx: d[0] * C.NADE_SPEED, vy: d[1] * C.NADE_SPEED + 2.5, vz: d[2] * C.NADE_SPEED,
+      explodeAt: t + C.NADE_FUSE * 1000,
+    });
+    this.broadcast({ t: 'throw', id: p.id });
+    return true;
+  }
+
+  explode(x, y, z, radius, maxDmg, ownerId, cause) {
+    this.broadcast({ t: 'boom', x: r2(x), y: r2(y), z: r2(z), k: cause });
+    const owner = this.players.get(ownerId);
+    if (!owner || this.phase !== 'play') return;
+    const c = [x, y, z];
+    for (const q of [...this.players.values()]) {
+      if (!q.alive) continue;
+      const tx = q.x, ty = q.y + 1, tz = q.z;
+      const dist = Math.hypot(tx - x, ty - y, tz - z);
+      if (dist >= radius) continue;
+      let dmg = maxDmg * Math.pow(1 - dist / radius, 0.7);
+      if (dist > 0.3) {
+        const d = [(tx - x) / dist, (ty - y) / dist, (tz - z) / dist];
+        if (raycastBoxes(c, d, this.map.boxes, dist) < dist - 0.2) dmg *= 0.25;
+      }
+      if (q === owner) dmg *= 0.5;
+      if (owner.isBot && q !== owner) dmg *= C.BOT_DAMAGE_MULT + 0.2;
+      if (dmg >= 1) this.damage(q, owner, dmg, false, cause, c);
+    }
+  }
+
+  // ---------- Pouvoirs du Seigneur ----------
+  usePower(p, kind, tx, tz) {
+    const t = now();
+    if (this.phase !== 'play' || !p.alive || p.id !== this.lordId) return false;
+    if (kind === 'strike') {
+      if (t < p.strikeReady) return false;
+      const dx = tx - p.x, dz = tz - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d > C.STRIKE_RANGE) { tx = p.x + (dx / d) * C.STRIKE_RANGE; tz = p.z + (dz / d) * C.STRIKE_RANGE; }
+      p.strikeReady = t + C.STRIKE_COOLDOWN * 1000;
+      for (let i = 0; i < C.STRIKE_SHELLS; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = i === 0 ? 0 : Math.random() * C.STRIKE_SPREAD;
+        this.shells.push({ owner: p.id, x: tx + Math.cos(a) * r, z: tz + Math.sin(a) * r, at: t + C.STRIKE_DELAY * 1000 + i * 420 });
+      }
+      this.broadcast({ t: 'strike', by: p.id, x: r2(tx), z: r2(tz), r: C.STRIKE_SPREAD + C.STRIKE_RADIUS, d: C.STRIKE_DELAY + C.STRIKE_SHELLS * 0.42 });
+      return true;
+    }
+    if (kind === 'radar') {
+      if (t < p.radarReady) return false;
+      p.radarReady = t + C.RADAR_COOLDOWN * 1000;
+      this.broadcast({ t: 'radar', id: p.id, d: C.RADAR_DURATION });
+      return true;
+    }
+    return false;
+  }
+
+  updateProjectiles(dt, t) {
+    for (let i = this.nades.length - 1; i >= 0; i--) {
+      const n = this.nades[i];
+      stepProjectile(n, this.map.boxes, dt, C.NADE_GRAVITY);
+      if (t >= n.explodeAt) {
+        this.nades.splice(i, 1);
+        this.explode(n.x, n.y + 0.3, n.z, C.NADE_RADIUS, C.NADE_DAMAGE, n.owner, 'nade');
+      }
+    }
+    for (let i = this.shells.length - 1; i >= 0; i--) {
+      const s = this.shells[i];
+      if (t >= s.at) {
+        this.shells.splice(i, 1);
+        const y = surfaceHeight(this.map.boxes, s.x, s.z) + 0.3;
+        this.explode(s.x, y, s.z, C.STRIKE_RADIUS, C.STRIKE_DAMAGE, s.owner, 'strike');
+      }
+    }
   }
 
   checkWin(p) {
@@ -292,6 +400,8 @@ export class Room {
     this.lordId = null;
     this.capper = null;
     this.capProgress = 0;
+    this.nades = [];
+    this.shells = [];
     for (const p of this.players.values()) {
       p.kills = 0; p.deaths = 0; p.tribute = 0;
       this.spawn(p);
@@ -328,6 +438,8 @@ export class Room {
         if (this.capProgress >= C.CAPTURE_TIME) {
           this.capProgress = C.CAPTURE_TIME;
           this.lordId = p.id;
+          p.strikeReady = now() + 3000;
+          p.radarReady = now();
           this.broadcast({ t: 'crown', id: p.id, name: p.name });
         }
       }
@@ -366,7 +478,10 @@ export class Room {
       p.history.push({ t, x: p.x, y: p.y, z: p.z });
       while (p.history.length && p.history[0].t < t - 1000) p.history.shift();
     }
-    if (this.phase === 'play') this.updateCapture(dt);
+    if (this.phase === 'play') {
+      this.updateCapture(dt);
+      this.updateProjectiles(dt, t);
+    }
 
     const snap = [];
     for (const p of this.players.values()) {
@@ -375,6 +490,7 @@ export class Room {
     this.broadcast({
       t: 'snap', st: Math.round(t), p: snap,
       g: { l: this.lordId, c: this.capper, cp: r3(this.capProgress / C.CAPTURE_TIME), ct: this.contested ? 1 : 0, ph: this.phase },
+      n: this.nades.map((n) => [n.id, r2(n.x), r2(n.y), r2(n.z)]),
     });
 
     this.rosterTimer += dt;

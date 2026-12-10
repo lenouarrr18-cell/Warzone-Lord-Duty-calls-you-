@@ -11,6 +11,8 @@ export class Hud {
       vignette: $('vignette'), hitmarker: $('hitmarker'), scope: $('scope'), crosshair: $('crosshair'),
       death: $('death'), deathTitle: $('death-title'), deathSub: $('death-sub'),
       scoreboard: $('scoreboard'), scoreBody: $('score-body'), lordGlow: $('lord-glow'), ping: $('ping'),
+      nades: $('nades'), powers: $('powers'), pStrike: $('p-strike'), pRadar: $('p-radar'),
+      dmgdir: $('dmgdir'), tStrike: $('t-strike'), tRadar: $('t-radar'), tNade: $('t-nade'),
     };
     this.cache = {};
     this.bannerTimer = null;
@@ -81,6 +83,32 @@ export class Hud {
     });
     this.set('ping', ping, (v) => { this.el.ping.textContent = `${v} ms`; });
 
+    // Grenades et pouvoirs du Seigneur
+    this.set('nades', s.nades, (v) => {
+      this.el.nades.textContent = `💣 ${v}`;
+      this.el.tNade.dataset.n = v;
+      this.el.tNade.classList.toggle('off', v <= 0);
+    });
+    this.set('lordUI', s.lord, (v) => {
+      this.el.powers.classList.toggle('hidden', !v);
+      this.el.tStrike.classList.toggle('hidden', !v);
+      this.el.tRadar.classList.toggle('hidden', !v);
+    });
+    if (s.lord) {
+      this.set('strikeIn', s.strikeIn, (v) => {
+        this.el.pStrike.textContent = v ? `${v}s` : 'PRÊTE';
+        this.el.pStrike.classList.toggle('ready', !v);
+        this.el.tStrike.dataset.cd = v || '';
+        this.el.tStrike.classList.toggle('off', !!v);
+      });
+      this.set('radarIn', s.radarIn, (v) => {
+        this.el.pRadar.textContent = v ? `${v}s` : 'PRÊT';
+        this.el.pRadar.classList.toggle('ready', !v);
+        this.el.tRadar.dataset.cd = v || '';
+        this.el.tRadar.classList.toggle('off', !!v);
+      });
+    }
+
     // Lunette
     this.set('scope', s.scoped, (v) => {
       this.el.scope.classList.toggle('hidden', !v);
@@ -97,6 +125,15 @@ export class Hud {
   }
 
   hurt() { this.hurtLevel = Math.min(0.9, this.hurtLevel + 0.45); }
+
+  // Arc rouge autour du viseur indiquant d'où viennent les tirs (angle en radians, sens horaire).
+  damageDir(angle) {
+    const el = this.el.dmgdir;
+    el.style.transform = `rotate(${angle}rad)`;
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+  }
 
   hitmarker(head, kill) {
     const el = this.el.hitmarker;

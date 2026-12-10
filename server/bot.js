@@ -36,6 +36,8 @@ export class BotBrain {
     this.lastPos = null;
     this.stuck = 0;
     this.jumpNext = false;
+    this.weapon = Math.random() < 0.65 ? 'rifle' : 'smg';
+    this.nextPower = 0;
   }
 
   onHurt(attackerId) {
@@ -49,7 +51,7 @@ export class BotBrain {
     const ex = b.x, ey = b.y + C.EYE_HEIGHT, ez = b.z;
     const dx = q.x - ex, dy = q.y + 1.3 - ey, dz = q.z - ez;
     const dist = Math.hypot(dx, dy, dz);
-    if (dist > 80) return false;
+    if (dist > C.BOT_MAX_RANGE) return false;
     const d = [dx / dist, dy / dist, dz / dist];
     return raycastBoxes([ex, ey, ez], d, room.map.boxes, dist) >= dist - 0.3;
   }
@@ -60,7 +62,7 @@ export class BotBrain {
     for (const q of room.players.values()) {
       if (q === b || !q.alive || t < q.protectUntil) continue;
       const dist = Math.hypot(q.x - b.x, q.z - b.z);
-      if (dist > 80) continue;
+      if (dist > C.BOT_MAX_RANGE) continue;
       const yawTo = Math.atan2(-(q.x - b.x), -(q.z - b.z));
       const inFov = Math.abs(angleDiff(b.yaw, yawTo)) < 1.1 || dist < 12 || q.id === this.target;
       if (!inFov || !this.canSee(room, b, q)) continue;
@@ -147,10 +149,17 @@ export class BotBrain {
       mz = (fz * fwd + rz * this.strafe * st) * C.WALK_SPEED;
       const err = Math.abs(angleDiff(b.yaw, wantYaw));
       if (t >= this.reactAt && err < 0.18 && this.canSee(room, b, target)) {
-        const spread = 0.045 - this.skill * 0.03 + dist * 0.0005;
+        // Précision qui se dégrade nettement avec la distance (équitable pour les joueurs mobiles).
+        const spread = 0.05 - this.skill * 0.03 + dist * 0.0009;
         const d = dirFromAngles(b.yaw + gauss() * spread, b.pitch + gauss() * spread);
-        b.weapon = 'rifle';
+        b.weapon = this.weapon;
         room.tryFire(b, [ex, ey, ez], d, null);
+        // Grenade de temps en temps à moyenne distance.
+        if (flat > 8 && flat < 18 && b.nades > 0 && Math.random() < 0.015) {
+          const v2 = C.NADE_SPEED * C.NADE_SPEED;
+          const angle = 0.5 * Math.asin(Math.min(1, (C.NADE_GRAVITY * flat) / v2)) - 0.08;
+          room.throwNade(b, [ex, ey, ez], dirFromAngles(wantYaw, angle));
+        }
       }
     } else {
       this.target = null;
@@ -165,6 +174,21 @@ export class BotBrain {
           b.yaw = turnToward(b.yaw, Math.atan2(-dx, -dz), 5 * dt);
         }
         b.pitch *= 0.9;
+      }
+    }
+
+    // Pouvoirs du Seigneur : radar, puis frappe sur l'ennemi le plus proche repéré.
+    if (room.lordId === b.id && t >= this.nextPower) {
+      this.nextPower = t + 1200 + Math.random() * 1500;
+      if (!room.usePower(b, 'radar')) {
+        let best = null;
+        let bd = Infinity;
+        for (const q of room.players.values()) {
+          if (q === b || !q.alive) continue;
+          const d = Math.hypot(q.x - b.x, q.z - b.z);
+          if (d > 14 && d < C.STRIKE_RANGE && d < bd) { bd = d; best = q; }
+        }
+        if (best) room.usePower(b, 'strike', best.x, best.z);
       }
     }
 

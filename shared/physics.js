@@ -132,3 +132,43 @@ export function rayPlayer(o, d, px, py, pz) {
   if (th === Infinity && tb === Infinity) return null;
   return th <= tb ? { t: th, head: true } : { t: tb, head: false };
 }
+
+function pointInBoxes(boxes, x, y, z) {
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    if (x > b.min[0] && x < b.max[0] && y > b.min[1] && y < b.max[1] && z > b.min[2] && z < b.max[2]) return true;
+  }
+  return false;
+}
+
+// Projectile qui rebondit (grenades). n = { x, y, z, vx, vy, vz }.
+export function stepProjectile(n, boxes, dt, gravity) {
+  n.vy -= gravity * dt;
+  const steps = 3;
+  const h = dt / steps;
+  for (let s = 0; s < steps; s++) {
+    const nx = n.x + n.vx * h;
+    if (pointInBoxes(boxes, nx, n.y, n.z)) { n.vx *= -0.4; n.vz *= 0.8; } else n.x = nx;
+    const nz = n.z + n.vz * h;
+    if (pointInBoxes(boxes, n.x, n.y, nz)) { n.vz *= -0.4; n.vx *= 0.8; } else n.z = nz;
+    const ny = n.y + n.vy * h;
+    if (ny < 0.08 || pointInBoxes(boxes, n.x, ny, n.z)) {
+      n.vy = Math.abs(n.vy) < 1.5 ? 0 : n.vy * -0.35;
+      n.vx *= 0.7; n.vz *= 0.7;
+      if (ny < 0.08) n.y = 0.08;
+    } else n.y = ny;
+  }
+  const lim = MAP_HALF - 0.2;
+  n.x = Math.max(-lim, Math.min(lim, n.x));
+  n.z = Math.max(-lim, Math.min(lim, n.z));
+}
+
+// Hauteur du sol (dessus de la boîte la plus haute) en un point.
+export function surfaceHeight(boxes, x, z) {
+  let h = 0;
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    if (x > b.min[0] && x < b.max[0] && z > b.min[2] && z < b.max[2] && b.max[1] > h && b.kind !== 'boundary') h = b.max[1];
+  }
+  return h;
+}

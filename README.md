@@ -11,7 +11,7 @@ de Call of Duty et Fortnite, autour d'une mécanique originale : **la Seigneurie
 - 🚀 Mettre en ligne et inviter ses potes : [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md)
 - 💻 En local : `npm install && npm run dev` puis http://localhost:3000
 
-**PC** : ZQSD/WASD · souris · clic gauche tir · clic droit visée · Maj sprint · Espace saut · R recharger · 1/2 armes · Tab scores
+**PC** : ZQSD/WASD · souris · clic gauche tir · clic droit visée · Maj sprint · Espace saut · R recharger · G grenade · 1/2/3 armes · F/V pouvoirs du Seigneur · Tab scores
 **Mobile** : joystick à gauche, glisser à droite pour viser, boutons FEU / visée / saut / recharger / arme
 
 ## Ce qui marche déjà (v0.1)
@@ -22,6 +22,15 @@ de Call of Duty et Fortnite, autour d'une mécanique originale : **la Seigneurie
 - La Seigneurie : capture du trône, tribut, Régicide, bannières aux couleurs du Seigneur
 - Bots qui complètent les salles, prennent le trône et chassent le Seigneur
 - Commandes tactiles, installable sur l'écran d'accueil (PWA)
+
+## Nouveautés v0.2 — « Le Pouvoir du Seigneur »
+- 👑 Pouvoirs du Seigneur : **☄ Frappe royale** (4 obus là où tu vises, recharge 25 s) et **📡 Radar du roi** (ennemis révélés 6 s, recharge 20 s)
+- 💣 Grenades (2 par vie, rebondissent sur les murs)
+- 🔫 3ᵉ arme : pistolet-mitrailleur **Guêpe-9** (touche 3)
+- 🗺️ Minicarte : les ennemis qui tirent apparaissent en rouge, la couronne du Seigneur est toujours visible
+- 🔴 Indicateur de direction des dégâts, tremblement de l'écran près des explosions
+- 📱 Aide à la visée au tactile, bots moins précis à longue distance
+- 🇪🇺 Serveur en Europe (Francfort) pour réduire le ping
 
 ## Architecture
 ```

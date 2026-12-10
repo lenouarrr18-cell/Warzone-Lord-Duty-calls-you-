@@ -99,8 +99,9 @@ export function createSoldier(color) {
       group.add(this.label);
     },
     setWeapon(idx) {
-      barrel.scale.z = idx === 1 ? 2.2 : 1;
-      barrel.position.z = idx === 1 ? -0.7 : -0.45;
+      // 0 = fusil, 1 = PM (court), 2 = sniper (long)
+      barrel.scale.z = idx === 2 ? 2.2 : idx === 1 ? 0.5 : 1;
+      barrel.position.z = idx === 2 ? -0.7 : idx === 1 ? -0.35 : -0.45;
     },
     animate(dt, speed, pitch) {
       walk += dt * speed * 1.6;
@@ -150,7 +151,17 @@ export function createViewModel() {
   sniper.add(box(0.08, 0.06, 0.12, GEAR, 0, -0.05, -0.26));
   sniper.visible = false;
 
-  group.add(rifle, sniper);
+  const smg = new THREE.Group();
+  smg.add(box(0.065, 0.1, 0.3, GUN));
+  smg.add(box(0.035, 0.035, 0.12, GUN2, 0, 0.015, -0.2));
+  smg.add(box(0.04, 0.2, 0.05, GUN2, 0, -0.13, -0.05));
+  smg.add(box(0.03, 0.04, 0.06, GUN2, 0, 0.07, 0.02));
+  smg.add(box(0.04, 0.05, 0.16, GEAR, 0, -0.01, 0.2));
+  smg.add(box(0.08, 0.06, 0.1, GEAR, 0, -0.07, 0.06));
+  smg.add(box(0.08, 0.06, 0.1, GEAR, 0, -0.04, -0.17));
+  smg.visible = false;
+
+  group.add(rifle, smg, sniper);
 
   const flashMat = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.9, depthWrite: false, fog: false });
   const flash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), flashMat);
@@ -159,8 +170,8 @@ export function createViewModel() {
   const muzzle = new THREE.Object3D();
   group.add(muzzle);
 
-  const muzzleZ = { rifle: -0.5, sniper: -0.8 };
-  const aimPos = { rifle: new THREE.Vector3(0, -0.085, -0.3), sniper: new THREE.Vector3(0, -0.09, -0.25) };
+  const muzzleZ = { rifle: -0.5, smg: -0.28, sniper: -0.8 };
+  const aimPos = { rifle: new THREE.Vector3(0, -0.085, -0.3), smg: new THREE.Vector3(0, -0.09, -0.28), sniper: new THREE.Vector3(0, -0.09, -0.25) };
 
   let kick = 0;
   let bob = 0;
@@ -172,6 +183,7 @@ export function createViewModel() {
   const setWeapon = (w) => {
     current = w;
     rifle.visible = w === 'rifle';
+    smg.visible = w === 'smg';
     sniper.visible = w === 'sniper';
     muzzle.position.set(0, 0.015, muzzleZ[w]);
     flash.position.set(0, 0.015, muzzleZ[w] - 0.05);
@@ -205,4 +217,12 @@ export function createViewModel() {
       group.rotation.z = reloading ? 0.35 : 0;
     },
   };
+}
+
+const NADE_MAT = new THREE.MeshStandardMaterial({ color: '#3f5a2c', roughness: 0.6 });
+const NADE_GEO = new THREE.SphereGeometry(0.1, 10, 8);
+export function createGrenade() {
+  const m = new THREE.Mesh(NADE_GEO, NADE_MAT);
+  m.castShadow = true;
+  return m;
 }

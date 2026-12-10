@@ -25,6 +25,10 @@ export class Input {
         if (e.code === 'KeyR') this.pressed.add('reload');
         if (e.code === 'Digit1') this.pressed.add('w0');
         if (e.code === 'Digit2') this.pressed.add('w1');
+        if (e.code === 'Digit3') this.pressed.add('w2');
+        if (e.code === 'KeyG') this.pressed.add('nade');
+        if (e.code === 'KeyF') this.pressed.add('strike');
+        if (e.code === 'KeyV') this.pressed.add('radar');
         if (e.code === 'Space') this.pressed.add('jump');
       }
       this.keys.add(e.code);
@@ -155,7 +159,12 @@ export class Input {
       jump: this.pressed.has('jump') || k.has('Space'),
       reload: this.pressed.has('reload'),
       swap: this.pressed.has('swap'),
-      weapon: this.pressed.has('w0') ? 0 : this.pressed.has('w1') ? 1 : -1,
+      weapon: this.pressed.has('w0') ? 0 : this.pressed.has('w1') ? 1 : this.pressed.has('w2') ? 2 : -1,
+      nade: this.pressed.has('nade'),
+      strike: this.pressed.has('strike'),
+      radar: this.pressed.has('radar'),
+      touchLook: this.lookTouch.id !== null || this.fireTouch.id !== null,
+      moving: this.joy.id !== null,
       score: k.has('Tab') || this.touchScore,
     };
     this.lookX = 0;

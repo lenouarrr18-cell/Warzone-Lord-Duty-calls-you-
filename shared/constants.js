@@ -30,4 +30,24 @@ export const ROUND_END_DELAY = 8;       // s
 
 export const MAX_HUMANS_PER_ROOM = 16;
 export const BOT_FILL = 6;              // combattants minimum (complété par des bots)
-export const BOT_DAMAGE_MULT = 0.55;
+export const BOT_DAMAGE_MULT = 0.5;
+export const BOT_MAX_RANGE = 65;
+
+// Grenades
+export const NADE_COUNT = 2;
+export const NADE_SPEED = 19;
+export const NADE_GRAVITY = 20;
+export const NADE_FUSE = 2.2;           // s
+export const NADE_RADIUS = 6.5;
+export const NADE_DAMAGE = 120;
+
+// Pouvoirs du Seigneur
+export const STRIKE_COOLDOWN = 25;      // s
+export const STRIKE_DELAY = 1.6;        // s avant le premier obus
+export const STRIKE_SHELLS = 4;
+export const STRIKE_SPREAD = 4.5;
+export const STRIKE_RADIUS = 5.5;
+export const STRIKE_DAMAGE = 95;
+export const STRIKE_RANGE = 90;
+export const RADAR_COOLDOWN = 20;
+export const RADAR_DURATION = 6;

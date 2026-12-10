@@ -1,0 +1,111 @@
+// Minicarte : vue du dessus, nord en haut. Ennemis visibles seulement s'ils tirent (ou radar).
+import { MAP_HALF } from '../../shared/map.js';
+import { CAPTURE_RADIUS } from '../../shared/constants.js';
+
+const KIND_COLORS = {
+  boundary: '#2a2c30', wall: '#b9ad97', tower: '#d8cbb0', stair: '#9c917e',
+  building: '#5d6168', crate: '#7a6142', lowwall: '#6d706a',
+};
+
+export class Minimap {
+  constructor(canvas, map) {
+    this.canvas = canvas;
+    this.g = canvas.getContext('2d');
+    this.map = map;
+    this.base = null;
+    this.size = 0;
+  }
+
+  // Pré-dessine la carte statique à la bonne taille.
+  prepare() {
+    const css = this.canvas.clientWidth || 150;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const size = Math.round(css * dpr);
+    if (size === this.size) return;
+    this.size = size;
+    this.canvas.width = this.canvas.height = size;
+    const off = document.createElement('canvas');
+    off.width = off.height = size;
+    const g = off.getContext('2d');
+    g.fillStyle = '#3d3f2e';
+    g.fillRect(0, 0, size, size);
+    const k = size / (MAP_HALF * 2);
+    for (const b of this.map.boxes) {
+      if (b.kind === 'boundary') continue;
+      g.fillStyle = KIND_COLORS[b.kind] ?? '#777';
+      g.fillRect((b.min[0] + MAP_HALF) * k, (b.min[2] + MAP_HALF) * k, (b.max[0] - b.min[0]) * k, (b.max[2] - b.min[2]) * k);
+    }
+    this.base = off;
+    this.k = k;
+  }
+
+  toPx(x, z) { return [(x + MAP_HALF) * this.k, (z + MAP_HALF) * this.k]; }
+
+  draw(s) {
+    this.prepare();
+    const g = this.g;
+    const size = this.size;
+    g.drawImage(this.base, 0, 0);
+    const [cx, cz] = this.toPx(0, 0);
+    // Zone du trône
+    g.beginPath();
+    g.arc(cx, cz, CAPTURE_RADIUS * this.k, 0, Math.PI * 2);
+    g.fillStyle = s.game.ct ? 'rgba(255,122,26,0.55)' : `${s.capColor ?? '#ffffff'}66`;
+    g.fill();
+    g.lineWidth = Math.max(1, size / 120);
+    g.strokeStyle = s.game.ct ? '#ff7a1a' : s.capColor ?? '#ffffff';
+    g.stroke();
+    // Frappes royales
+    for (const st of s.strikes) {
+      const [x, z] = this.toPx(st.x, st.z);
+      g.beginPath();
+      g.arc(x, z, st.r * this.k, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(255,40,26,0.35)';
+      g.fill();
+      g.strokeStyle = '#ff2a1a';
+      g.stroke();
+    }
+    // Ennemis
+    const dot = Math.max(3, size / 36);
+    for (const e of s.enemies) {
+      const [x, z] = this.toPx(e.x, e.z);
+      if (e.lord) {
+        g.fillStyle = '#ffd23f';
+        g.strokeStyle = '#000';
+        g.beginPath();
+        g.moveTo(x - dot * 1.2, z + dot * 0.6);
+        g.lineTo(x - dot * 1.2, z - dot * 0.6);
+        g.lineTo(x - dot * 0.6, z);
+        g.lineTo(x, z - dot);
+        g.lineTo(x + dot * 0.6, z);
+        g.lineTo(x + dot * 1.2, z - dot * 0.6);
+        g.lineTo(x + dot * 1.2, z + dot * 0.6);
+        g.closePath();
+        g.fill();
+        g.stroke();
+      } else {
+        g.fillStyle = '#ff3b30';
+        g.beginPath();
+        g.arc(x, z, dot * 0.75, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    // Moi : flèche dans la direction du regard.
+    const [mx, mz] = this.toPx(s.me.x, s.me.z);
+    g.save();
+    g.translate(mx, mz);
+    g.rotate(-s.me.yaw);
+    g.fillStyle = s.meColor ?? '#ffffff';
+    g.strokeStyle = '#000';
+    g.lineWidth = Math.max(1, size / 150);
+    g.beginPath();
+    g.moveTo(0, -dot * 1.6);
+    g.lineTo(dot, dot);
+    g.lineTo(0, dot * 0.4);
+    g.lineTo(-dot, dot);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.restore();
+  }
+}
