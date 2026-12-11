@@ -65,8 +65,28 @@ export class Minimap {
       g.strokeStyle = '#ff2a1a';
       g.stroke();
     }
-    // Ennemis
     const dot = Math.max(3, size / 36);
+    // Repères 📍 des coéquipiers
+    for (const mk of s.marks ?? []) {
+      const [x, z] = this.toPx(mk.x, mk.z);
+      g.strokeStyle = '#3fd0ff';
+      g.lineWidth = Math.max(1.5, size / 90);
+      g.beginPath();
+      g.arc(x, z, dot * 1.3, 0, Math.PI * 2);
+      g.stroke();
+    }
+    // Coéquipiers (toujours visibles)
+    for (const a of s.allies ?? []) {
+      const [x, z] = this.toPx(a.x, a.z);
+      g.fillStyle = '#3fd0ff';
+      g.strokeStyle = '#002a3a';
+      g.lineWidth = Math.max(1, size / 150);
+      g.beginPath();
+      g.arc(x, z, dot * (a.lord ? 1.1 : 0.8), 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
+    // Ennemis
     for (const e of s.enemies) {
       const [x, z] = this.toPx(e.x, e.z);
       if (e.lord) {

@@ -60,7 +60,7 @@ export class BotBrain {
     let best = null;
     let bestScore = Infinity;
     for (const q of room.players.values()) {
-      if (q === b || !q.alive || t < q.protectUntil) continue;
+      if (!q.alive || t < q.protectUntil || !room.isEnemy(b, q)) continue;
       const dist = Math.hypot(q.x - b.x, q.z - b.z);
       if (dist > C.BOT_MAX_RANGE) continue;
       const yawTo = Math.atan2(-(q.x - b.x), -(q.z - b.z));
@@ -81,7 +81,9 @@ export class BotBrain {
   }
 
   pickWaypoint(room, b) {
-    const toThrone = room.lordId === b.id ? 0.95 : room.lordId ? 0.55 : 0.4;
+    const lord = room.lordId ? room.players.get(room.lordId) : null;
+    const allied = lord && room.teamMode && lord.team === b.team;
+    const toThrone = room.lordId === b.id ? 0.95 : lord ? (allied ? 0.45 : 0.6) : 0.45;
     if (Math.random() < toThrone) {
       const a = Math.random() * Math.PI * 2;
       const r = Math.random() * 4.5;
@@ -184,7 +186,7 @@ export class BotBrain {
         let best = null;
         let bd = Infinity;
         for (const q of room.players.values()) {
-          if (q === b || !q.alive) continue;
+          if (!q.alive || !room.isEnemy(b, q)) continue;
           const d = Math.hypot(q.x - b.x, q.z - b.z);
           if (d > 14 && d < C.STRIKE_RANGE && d < bd) { bd = d; best = q; }
         }

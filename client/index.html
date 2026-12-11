@@ -32,11 +32,17 @@
     </div>
     <div id="scope" class="hidden"></div>
 
+    <div id="team-score" class="hidden">
+      <span class="tn t0">OR</span><b id="ts0">0</b>
+      <span class="tsb"><span id="ts-bar0" class="b0"></span><span id="ts-bar1" class="b1"></span></span>
+      <b id="ts1">0</b><span class="tn t1">SANG</span>
+    </div>
     <div id="throne">
       <div id="throne-label">LE TRÔNE EST LIBRE</div>
       <div id="throne-bar"><div id="throne-fill"></div></div>
     </div>
     <div id="leaderboard"></div>
+    <div id="xp-pop"></div>
     <div id="killfeed"></div>
     <div id="banner"></div>
 
@@ -72,15 +78,27 @@
     <div class="tbtn" id="t-nade" data-a="nade">💣</div>
     <div class="tbtn hidden" id="t-strike" data-a="strike">☄</div>
     <div class="tbtn hidden" id="t-radar" data-a="radar">📡</div>
+    <div class="tbtn" id="t-chat" data-a="chat">💬</div>
+    <div class="tbtn hidden" id="t-mark" data-a="mark">📍</div>
   </div>
 
   <div id="menu">
     <div class="menu-card">
       <h1>LORDFALL</h1>
       <p class="tag">Prends le trône. Garde-le.</p>
+      <div id="profile-card">
+        <div class="pc-top"><span id="pc-level">1</span><div><b id="pc-title">Recrue</b><small id="pc-xp">0 / 300 XP</small></div></div>
+        <div class="pc-bar"><span id="pc-fill"></span></div>
+      </div>
       <label>Ton nom de guerre<input id="name" maxlength="16" autocomplete="off"></label>
       <label>Salle — mets le même nom que tes potes<input id="room" maxlength="20" autocomplete="off"></label>
       <label class="row">Sensibilité <input id="sens" type="range" min="0.2" max="3" step="0.1"></label>
+      <fieldset id="modes">
+        <legend>Mode (choisi par le premier qui crée la salle)</legend>
+        <label class="mode"><input type="radio" name="mode" value="coop"><span><b>🤝 Potes contre bots</b><small>Toute la bande dans la même équipe</small></span></label>
+        <label class="mode"><input type="radio" name="mode" value="teams"><span><b>⚔️ Équipes</b><small>Or contre Sang, trône en équipe</small></span></label>
+        <label class="mode"><input type="radio" name="mode" value="ffa"><span><b>👑 Chacun pour soi</b><small>Un seul Seigneur, tout le monde contre tout le monde</small></span></label>
+      </fieldset>
       <button id="play">JOUER</button>
       <button id="invite" class="ghost">Inviter des potes 🔗</button>
       <p id="menu-status"></p>
@@ -90,7 +108,7 @@
           pour <b>prendre le trône</b> et devenir <b>Seigneur</b> : tu gagnes du tribut chaque seconde (double si tu restes sur le trône).
           Mais tout le monde voit ta couronne… Tuer le Seigneur = <b>Régicide</b> (+20).</p>
         <p class="pc"><b>PC :</b> ZQSD/WASD bouger · Souris viser · Clic gauche tirer · Clic droit viser/lunette ·
-          Maj sprint · Espace sauter · R recharger · G grenade · 1/2/3 ou molette changer d'arme · Tab scores · Échap pause.
+          Maj sprint · Espace sauter · R recharger · G grenade · 1/2/3 ou molette changer d'arme · C messages rapides · B repère (équipe) · Tab scores · Échap pause.
           Seigneur : F frappe royale (là où tu vises) · V radar</p>
         <p class="mobile"><b>Mobile :</b> pouce gauche = joystick (pousse à fond pour sprinter) · glisse à droite pour viser ·
           FEU (tu peux viser en glissant dessus) · ◎ lunette · ⤒ saut · ↻ recharger · ⇄ arme · 💣 grenade.
@@ -110,5 +128,6 @@
   <div id="rotate" class="hidden">↻ Tourne ton téléphone en mode paysage</div>
 
   <script type="module" src="dist/main.js"></script>
+<div id="chat-menu" class="hidden"></div>
 </body>
 </html>

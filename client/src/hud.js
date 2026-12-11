@@ -13,6 +13,8 @@ export class Hud {
       scoreboard: $('scoreboard'), scoreBody: $('score-body'), lordGlow: $('lord-glow'), ping: $('ping'),
       nades: $('nades'), powers: $('powers'), pStrike: $('p-strike'), pRadar: $('p-radar'),
       dmgdir: $('dmgdir'), tStrike: $('t-strike'), tRadar: $('t-radar'), tNade: $('t-nade'),
+      teamScore: $('team-score'), ts0: $('ts0'), ts1: $('ts1'), tsBar0: $('ts-bar0'), tsBar1: $('ts-bar1'),
+      xpPop: $('xp-pop'), chatMenu: $('chat-menu'),
     };
     this.cache = {};
     this.bannerTimer = null;
@@ -27,17 +29,40 @@ export class Hud {
   }
 
   update(dt, s) {
-    const { me, game, roster, myId, winTribute, weapon, ping } = s;
+    const { me, game, roster, myId, winTribute, weapon, ping, teamMode, myTeam, teamNames } = s;
     // Trône
     const lord = game.l ? roster.get(game.l) : null;
     const capper = game.c ? roster.get(game.c) : null;
+    const pct = Math.round(game.cp * 100);
+    const ally = (p) => teamMode && p && p.team === myTeam;
+    const who = (p) => (teamMode ? `${p.name} (${teamNames[p.team]})` : p.name);
     let label;
     if (game.ph === 'end') label = 'FIN DE LA MANCHE';
     else if (game.ct) label = '⚔ TRÔNE CONTESTÉ ⚔';
-    else if (lord && game.c === game.l) label = game.l === myId ? '👑 TU ES LE SEIGNEUR — TIENS LE TRÔNE !' : `👑 SEIGNEUR : ${lord.name}`;
-    else if (capper) label = game.c === myId ? `CONQUÊTE DU TRÔNE… ${Math.round(game.cp * 100)}%` : `${capper.name} PREND LE TRÔNE… ${Math.round(game.cp * 100)}%`;
-    else if (lord) label = `👑 SEIGNEUR : ${lord.name}`;
+    else if (lord && game.c === game.l) {
+      if (game.l === myId) label = '👑 TU ES LE SEIGNEUR — TIENS LE TRÔNE !';
+      else if (ally(lord)) label = `👑 TON ÉQUIPE TIENT LE TRÔNE — PROTÈGE ${lord.name.toUpperCase()}`;
+      else label = `👑 SEIGNEUR : ${who(lord)}`;
+    } else if (capper) {
+      if (game.c === myId) label = `CONQUÊTE DU TRÔNE… ${pct}%`;
+      else if (ally(capper)) label = `TON ÉQUIPE PREND LE TRÔNE… ${pct}%`;
+      else label = `${who(capper)} PREND LE TRÔNE… ${pct}%`;
+    } else if (lord) label = `👑 SEIGNEUR : ${who(lord)}`;
     else label = 'LE TRÔNE EST LIBRE — VA AU CENTRE DE LA FORTERESSE';
+
+    // Score des équipes
+    this.set('teamMode', teamMode, (v) => this.el.teamScore.classList.toggle('hidden', !v));
+    if (teamMode && game.ts) {
+      this.set('ts', game.ts.join(':'), () => {
+        this.el.ts0.textContent = game.ts[0];
+        this.el.ts1.textContent = game.ts[1];
+        this.el.tsBar0.style.width = `${Math.min(100, (game.ts[0] / winTribute) * 100)}%`;
+        this.el.tsBar1.style.width = `${Math.min(100, (game.ts[1] / winTribute) * 100)}%`;
+      });
+      this.set('myTeam', myTeam, (v) => {
+        this.el.teamScore.dataset.mine = v;
+      });
+    }
     this.set('throne', label, (v) => { this.el.throneLabel.textContent = v; });
     this.set('cp', Math.round(game.cp * 200), () => { this.el.throneFill.style.width = `${game.cp * 100}%`; });
     this.set('cpColor', game.ct ? '#ff7a1a' : capper?.color ?? '#ffffff', (v) => { this.el.throneFill.style.background = v; });
@@ -47,13 +72,13 @@ export class Hud {
     const sorted = [...roster.values()].sort((a, b) => b.tribute - a.tribute);
     const top = sorted.slice(0, 5);
     if (!top.some((p) => p.id === myId)) { const mine = roster.get(myId); if (mine) top.push(mine); }
-    const lbKey = top.map((p) => `${p.id}:${p.tribute}:${p.id === game.l}`).join('|');
+    const lbKey = top.map((p) => `${p.id}:${p.tribute}:${p.id === game.l}:${p.level}`).join('|') + teamMode;
     this.set('lb', lbKey, () => {
-      this.el.leaderboard.innerHTML = `<div class="lb-title">TRIBUT · ${winTribute} pour gagner</div>` + top.map((p) => `
+      this.el.leaderboard.innerHTML = `<div class="lb-title">${teamMode ? `TRIBUT D'ÉQUIPE · ${winTribute} pour gagner` : `TRIBUT · ${winTribute} pour gagner`}</div>` + top.map((p) => `
         <div class="lb-row${p.id === myId ? ' me' : ''}">
           <span class="dot" style="background:${p.color}"></span>
-          <span class="lb-name">${p.id === game.l ? '👑 ' : ''}${esc(p.name)}${p.bot ? ' <i>bot</i>' : ''}</span>
-          <span class="lb-bar"><span style="width:${Math.min(100, (p.tribute / winTribute) * 100)}%;background:${p.color}"></span></span>
+          <span class="lb-name">${p.id === game.l ? '👑 ' : ''}${p.bot ? '' : `<em>${p.level}</em> `}${esc(p.name)}${p.bot ? ' <i>bot</i>' : ''}</span>
+          <span class="lb-bar"><span style="width:${Math.min(100, (p.tribute / (teamMode ? winTribute / 3 : winTribute)) * 100)}%;background:${p.color}"></span></span>
           <span class="lb-val">${p.tribute}</span>
         </div>`).join('');
     });
@@ -64,7 +89,7 @@ export class Hud {
       const sbKey = sorted.map((p) => `${p.id}:${p.kills}:${p.deaths}:${p.tribute}`).join('|');
       this.set('sb', sbKey, () => {
         this.el.scoreBody.innerHTML = sorted.map((p) => `
-          <tr class="${p.id === myId ? 'me' : ''}"><td><span class="dot" style="background:${p.color}"></span>${p.id === game.l ? '👑 ' : ''}${esc(p.name)}${p.bot ? ' <i>bot</i>' : ''}</td>
+          <tr class="${p.id === myId ? 'me' : ''}"><td><span class="dot" style="background:${p.color}"></span>${p.id === game.l ? '👑 ' : ''}${p.bot ? '' : `<em>${p.level}</em> `}${esc(p.name)}${p.bot ? ' <i>bot</i>' : ''}${teamMode ? ` <i>${esc(teamNames[p.team])}</i>` : ''}</td>
           <td>${p.kills}</td><td>${p.deaths}</td><td>${p.tribute}</td></tr>`).join('');
       });
     }
@@ -123,6 +148,16 @@ export class Hud {
     const low = me.alive && me.hp < 35 ? 0.35 : 0;
     this.el.vignette.style.opacity = Math.max(this.hurtLevel, low).toFixed(2);
   }
+
+  xp(text) {
+    const el = document.createElement('div');
+    el.className = 'xp';
+    el.textContent = text;
+    this.el.xpPop.append(el);
+    setTimeout(() => el.remove(), 1400);
+  }
+
+  chat(open) { this.el.chatMenu.classList.toggle('hidden', !open); }
 
   hurt() { this.hurtLevel = Math.min(0.9, this.hurtLevel + 0.45); }
 

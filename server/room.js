@@ -14,6 +14,10 @@ const BOT_NAMES = [
   'Baron Rouge', 'Le Corbeau', 'Sire Mortier', 'Duchesse Kalash', 'Grognard',
   'Comte Shrapnel', 'Marquis Bazooka', 'Vicomte Ricochet', 'Dame Grenade', 'Chevalier Tonnerre',
 ];
+const TEAM_PALETTES = [
+  ['#f5c542', '#e8a317', '#ffd76a', '#d4a93a', '#f0b429', '#ffe08a', '#c99a2e', '#ffcf4d', '#e6c35c', '#b8860b', '#fff0a8', '#daa520'],
+  ['#e74c3c', '#c0392b', '#ff6b6b', '#d35454', '#a93226', '#ff8a80', '#b03a2e', '#e55039', '#ff4757', '#c44569', '#ff9f9f', '#8e1b1b'],
+];
 const MAP = buildMap(C.MAP_SEED);
 let nextId = 1;
 
@@ -27,8 +31,10 @@ export function sanitizeName(name) {
 }
 
 export class Room {
-  constructor(name) {
+  constructor(name, mode = 'ffa') {
     this.name = name;
+    this.mode = C.MODES.includes(mode) ? mode : 'ffa';
+    this.teamMode = this.mode !== 'ffa';
     this.map = MAP;
     this.players = new Map();
     this.lordId = null;
@@ -50,14 +56,40 @@ export class Room {
     return n;
   }
 
-  pickColor() {
+  pickColor(team) {
     const used = new Set([...this.players.values()].map((p) => p.color));
-    return COLORS.find((c) => !used.has(c)) ?? COLORS[Math.floor(Math.random() * COLORS.length)];
+    const pal = team >= 0 ? TEAM_PALETTES[team] : COLORS;
+    return pal.find((c) => !used.has(c)) ?? pal[Math.floor(Math.random() * pal.length)];
   }
 
-  makePlayer(name, isBot, ws) {
+  isEnemy(a, b) {
+    return a !== b && (!this.teamMode || a.team !== b.team);
+  }
+
+  teamTribute(team) {
+    let s = 0;
+    for (const p of this.players.values()) if (p.team === team) s += p.tribute;
+    return s;
+  }
+
+  // Équipe d'un nouveau joueur humain.
+  humanTeam() {
+    if (this.mode === 'ffa') return -1;
+    if (this.mode === 'coop') return 0;
+    const h = [0, 0];
+    const all = [0, 0];
+    for (const p of this.players.values()) {
+      if (p.team < 0) continue;
+      all[p.team]++;
+      if (!p.isBot) h[p.team]++;
+    }
+    if (h[0] !== h[1]) return h[0] < h[1] ? 0 : 1;
+    return all[0] <= all[1] ? 0 : 1;
+  }
+
+  makePlayer(name, isBot, ws, team = -1, level = 0) {
     const p = {
-      id: nextId++, name, isBot, ws, color: this.pickColor(),
+      id: nextId++, name, isBot, ws, team, level, color: this.pickColor(team), lastSay: 0,
       x: 0, y: 0, z: 0, vy: 0, onGround: true, yaw: 0, pitch: 0,
       hp: C.MAX_HP, alive: false, respawnAt: 0, protectUntil: 0,
       weapon: 'rifle', ammo: {}, reloadUntil: 0, lastShot: 0,
@@ -71,9 +103,13 @@ export class Room {
     return p;
   }
 
-  addHuman(ws, rawName) {
-    const p = this.makePlayer(sanitizeName(rawName), false, ws);
-    this.send(p, { t: 'welcome', id: p.id, room: this.name, st: now(), win: C.WIN_TRIBUTE });
+  addHuman(ws, rawName, rawLevel) {
+    const level = Math.max(0, Math.min(99, Math.floor(Number(rawLevel) || 0)));
+    const p = this.makePlayer(sanitizeName(rawName), false, ws, this.humanTeam(), level);
+    this.send(p, {
+      t: 'welcome', id: p.id, room: this.name, st: now(), mode: this.mode, team: p.team,
+      win: this.teamMode ? C.WIN_TRIBUTE_TEAM : C.WIN_TRIBUTE,
+    });
     this.spawn(p);
     this.balanceBots();
     this.broadcastRoster();
@@ -85,32 +121,43 @@ export class Room {
     const p = this.players.get(id);
     if (!p) return;
     this.players.delete(id);
-    if (this.lordId === id) { this.lordId = null; this.capper = null; this.capProgress = 0; }
-    if (this.capper === id) { this.capper = null; this.capProgress = 0; }
+    if (this.lordId === id) { this.lordId = null; this.capper = null; this.capProgress = 0; this.capSide = null; }
+    if (this.capper === id) { this.capper = null; }
     if (!p.isBot) this.broadcast({ t: 'feed', msg: `${p.name} quitte la bataille` });
     if (this.humanCount() === 0) this.emptySince = now();
     this.balanceBots();
     this.broadcastRoster();
   }
 
+  // Nombre de bots voulu par équipe (index -1 = chacun pour soi).
+  botTargets() {
+    const humans = [...this.players.values()].filter((p) => !p.isBot);
+    const n = humans.length;
+    if (n === 0) return { '-1': 0, 0: 0, 1: 0 };
+    if (this.mode === 'ffa') return { '-1': Math.max(0, C.BOT_FILL - n), 0: 0, 1: 0 };
+    if (this.mode === 'coop') return { '-1': 0, 0: Math.max(0, 3 - n), 1: Math.min(12, Math.max(4, n * 2 + 2)) };
+    const h = [0, 1].map((t) => humans.filter((p) => p.team === t).length);
+    const size = Math.max(3, h[0], h[1]);
+    return { '-1': 0, 0: size - h[0], 1: size - h[1] };
+  }
+
   balanceBots() {
-    const humans = this.humanCount();
-    const target = humans === 0 ? 0 : Math.max(0, C.BOT_FILL - humans);
-    const bots = [...this.players.values()].filter((p) => p.isBot);
-    let i = bots.length;
-    while (i < target) {
-      const usedNames = new Set(bots.map((b) => b.name));
-      const name = BOT_NAMES.find((n) => !usedNames.has(n)) ?? `Mercenaire ${i}`;
-      const b = this.makePlayer(name, true, null);
-      bots.push(b);
-      this.spawn(b);
-      i++;
-    }
-    while (bots.length > target) {
-      const b = bots.pop();
-      this.players.delete(b.id);
-      if (this.lordId === b.id) { this.lordId = null; this.capper = null; this.capProgress = 0; }
-      if (this.capper === b.id) { this.capper = null; this.capProgress = 0; }
+    const want = this.botTargets();
+    for (const team of [-1, 0, 1]) {
+      const bots = [...this.players.values()].filter((p) => p.isBot && p.team === team);
+      while (bots.length < want[team]) {
+        const usedNames = new Set([...this.players.values()].map((b) => b.name));
+        const name = BOT_NAMES.find((n) => !usedNames.has(n)) ?? `Mercenaire ${nextId}`;
+        const b = this.makePlayer(name, true, null, team);
+        bots.push(b);
+        this.spawn(b);
+      }
+      while (bots.length > want[team]) {
+        const b = bots.pop();
+        this.players.delete(b.id);
+        if (this.lordId === b.id) { this.lordId = null; this.capper = null; this.capProgress = 0; this.capSide = null; }
+        if (this.capper === b.id) { this.capper = null; this.capProgress = 0; this.capSide = null; }
+      }
     }
   }
 
@@ -120,7 +167,7 @@ export class Room {
     for (const s of this.map.spawns) {
       let minD = 200;
       for (const q of this.players.values()) {
-        if (q === p || !q.alive) continue;
+        if (!q.alive || !this.isEnemy(p, q)) continue;
         minD = Math.min(minD, Math.hypot(q.x - s.x, q.z - s.z));
       }
       const score = minD + Math.random() * 8;
@@ -150,6 +197,11 @@ export class Room {
       case 'shoot': return this.onShoot(p, msg);
       case 'reload': return this.startReload(p);
       case 'nade': return this.onNade(p, msg);
+      case 'say': return this.onSay(p, msg);
+      case 'mark': return this.onMark(p, msg);
+      case 'lvl':
+        if (msg.lvl > p.level && msg.lvl <= Math.min(99, p.level + 1)) { p.level = msg.lvl; this.broadcastRoster(); }
+        return;
       case 'power':
         if (Number.isFinite(msg.x) && Number.isFinite(msg.z)) this.usePower(p, msg.p, msg.x, msg.z);
         else this.usePower(p, msg.p, p.x, p.z);
@@ -227,7 +279,7 @@ export class Room {
     let target = null;
     let head = false;
     for (const q of this.players.values()) {
-      if (q === p || !q.alive) continue;
+      if (!q.alive || !this.isEnemy(p, q)) continue;
       const pos = rewindT != null ? this.positionAt(q, rewindT) : q;
       const r = rayPlayer(o, d, pos.x, pos.y, pos.z);
       if (r && r.t < hitT) { hitT = r.t; target = q; head = r.head; }
@@ -287,6 +339,7 @@ export class Room {
       if (!self) killer.tribute += C.REGICIDE_BONUS;
       this.lordId = null;
       this.capper = null;
+      this.capSide = null;
       this.capProgress = 0;
     }
     this.broadcast({ t: 'kill', k: killer.id, v: victim.id, head: head ? 1 : 0, reg: regicide ? 1 : 0, c: cause });
@@ -326,7 +379,7 @@ export class Room {
     if (!owner || this.phase !== 'play') return;
     const c = [x, y, z];
     for (const q of [...this.players.values()]) {
-      if (!q.alive) continue;
+      if (!q.alive || (q !== owner && !this.isEnemy(owner, q))) continue;
       const tx = q.x, ty = q.y + 1, tz = q.z;
       const dist = Math.hypot(tx - x, ty - y, tz - z);
       if (dist >= radius) continue;
@@ -388,17 +441,38 @@ export class Room {
   }
 
   checkWin(p) {
-    if (this.phase !== 'play' || p.tribute < C.WIN_TRIBUTE) return;
+    if (this.phase !== 'play') return;
+    if (this.teamMode ? this.teamTribute(p.team) < C.WIN_TRIBUTE_TEAM : p.tribute < C.WIN_TRIBUTE) return;
     this.phase = 'end';
     this.endAt = now() + C.ROUND_END_DELAY * 1000;
-    this.broadcast({ t: 'win', id: p.id, name: p.name });
+    this.broadcast({ t: 'win', id: p.id, name: p.name, team: p.team });
     this.broadcastRoster();
+  }
+
+  // ---------- Communication ----------
+  onSay(p, m) {
+    const i = Math.floor(m.i);
+    const t = now();
+    if (!(i >= 0 && i < C.QUICK_CHAT.length) || t - p.lastSay < 1200) return;
+    p.lastSay = t;
+    const msg = { t: 'say', id: p.id, i };
+    for (const q of this.players.values()) if (!this.teamMode || q.team === p.team) this.send(q, msg);
+  }
+
+  onMark(p, m) {
+    if (!this.teamMode || ![m.x, m.y, m.z].every(Number.isFinite)) return;
+    const t = now();
+    if (t - (p.lastMark ?? 0) < 1500) return;
+    p.lastMark = t;
+    const msg = { t: 'mark', id: p.id, x: r2(m.x), y: r2(m.y), z: r2(m.z) };
+    for (const q of this.players.values()) if (q.team === p.team) this.send(q, msg);
   }
 
   resetRound() {
     this.phase = 'play';
     this.lordId = null;
     this.capper = null;
+    this.capSide = null;
     this.capProgress = 0;
     this.nades = [];
     this.shells = [];
@@ -410,57 +484,65 @@ export class Room {
     this.broadcastRoster();
   }
 
+  sideOf(p) { return this.teamMode ? `t${p.team}` : `p${p.id}`; }
+
   updateCapture(dt) {
     const inZone = [];
     for (const p of this.players.values()) {
       if (p.alive && p.y < 2.5 && Math.hypot(p.x, p.z) < C.CAPTURE_RADIUS) inZone.push(p);
     }
-    this.contested = inZone.length > 1;
-    if (inZone.length === 1) {
-      const p = inZone[0];
-      if (p.id === this.lordId) {
-        this.capper = p.id;
+    const sides = new Set(inZone.map((p) => this.sideOf(p)));
+    this.contested = sides.size > 1;
+    const lord = this.lordId ? this.players.get(this.lordId) : null;
+    const lordSide = lord ? this.sideOf(lord) : null;
+    if (sides.size === 1) {
+      const side = [...sides][0];
+      // Occupant affiché : on garde le preneur actuel s'il est toujours là.
+      const p = inZone.find((q) => q.id === this.capper) ?? inZone.find((q) => q.id === this.lordId) ?? inZone[0];
+      const boost = 1 + 0.3 * (inZone.length - 1); // à plusieurs, on prend le trône plus vite
+      if (side === lordSide) {
+        this.capSide = side;
+        this.capper = this.lordId;
         this.capProgress = Math.min(C.CAPTURE_TIME, this.capProgress + dt * 2);
-      } else if (this.capper !== p.id) {
+      } else if (this.capSide !== side) {
         // Il faut d'abord « vider » la jauge de l'occupant précédent.
-        this.capProgress -= dt * 3;
+        this.capProgress -= dt * 3 * boost;
         if (this.capProgress <= 0) {
           this.capProgress = 0;
           if (this.lordId) {
-            const old = this.players.get(this.lordId);
-            this.broadcast({ t: 'dethrone', id: this.lordId, by: p.id, name: old?.name ?? '?' });
+            this.broadcast({ t: 'dethrone', id: this.lordId, by: p.id, name: lord?.name ?? '?' });
             this.lordId = null;
           }
+          this.capSide = side;
           this.capper = p.id;
         }
       } else {
-        this.capProgress += dt;
+        this.capper = p.id;
+        this.capProgress += dt * boost;
         if (this.capProgress >= C.CAPTURE_TIME) {
           this.capProgress = C.CAPTURE_TIME;
           this.lordId = p.id;
           p.strikeReady = now() + 3000;
           p.radarReady = now();
-          this.broadcast({ t: 'crown', id: p.id, name: p.name });
+          this.broadcast({ t: 'crown', id: p.id, name: p.name, team: p.team });
         }
       }
     } else if (inZone.length === 0) {
       if (this.lordId) {
+        this.capSide = lordSide;
         this.capper = this.lordId;
         this.capProgress = Math.min(C.CAPTURE_TIME, this.capProgress + dt * 0.5);
       } else {
         this.capProgress = Math.max(0, this.capProgress - dt * 0.5);
-        if (this.capProgress === 0) this.capper = null;
+        if (this.capProgress === 0) { this.capper = null; this.capSide = null; }
       }
     }
 
     // Le tribut du Seigneur.
-    if (this.lordId) {
-      const lord = this.players.get(this.lordId);
-      if (lord && lord.alive) {
-        const onThrone = inZone.includes(lord);
-        lord.tribute += (onThrone ? C.TRIBUTE_IN_ZONE : C.TRIBUTE_OUT_ZONE) * dt;
-        this.checkWin(lord);
-      }
+    if (lord && lord.alive && this.lordId === lord.id) {
+      const onThrone = inZone.includes(lord);
+      lord.tribute += (onThrone ? C.TRIBUTE_IN_ZONE : C.TRIBUTE_OUT_ZONE) * dt;
+      this.checkWin(lord);
     }
   }
 
@@ -489,7 +571,10 @@ export class Room {
     }
     this.broadcast({
       t: 'snap', st: Math.round(t), p: snap,
-      g: { l: this.lordId, c: this.capper, cp: r3(this.capProgress / C.CAPTURE_TIME), ct: this.contested ? 1 : 0, ph: this.phase },
+      g: {
+        l: this.lordId, c: this.capper, cp: r3(this.capProgress / C.CAPTURE_TIME), ct: this.contested ? 1 : 0, ph: this.phase,
+        ts: this.teamMode ? [Math.floor(this.teamTribute(0)), Math.floor(this.teamTribute(1))] : null,
+      },
       n: this.nades.map((n) => [n.id, r2(n.x), r2(n.y), r2(n.z)]),
     });
 
@@ -499,7 +584,7 @@ export class Room {
 
   broadcastRoster() {
     this.rosterTimer = 0;
-    const list = [...this.players.values()].map((p) => [p.id, p.name, p.color, p.isBot ? 1 : 0, p.kills, p.deaths, Math.floor(p.tribute)]);
+    const list = [...this.players.values()].map((p) => [p.id, p.name, p.color, p.isBot ? 1 : 0, p.kills, p.deaths, Math.floor(p.tribute), p.team, p.level]);
     this.broadcast({ t: 'roster', p: list });
   }
 

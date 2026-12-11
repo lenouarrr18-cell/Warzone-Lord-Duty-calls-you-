@@ -189,3 +189,46 @@ body.touch #powers { display: none; }
   #minimap { width: 120px; height: 120px; }
   #killfeed { top: 140px; }
 }
+
+/* ---------- v0.3 : équipes, progression, messages rapides ---------- */
+#modes { border: 0; padding: 0; margin: 4px 0 12px; display: grid; gap: 8px; }
+#modes legend { font-size: 12px; color: #b8b2a3; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 6px; }
+.mode { display: flex !important; gap: 10px; align-items: center; margin: 0 !important; padding: 10px 12px; border: 1px solid #3a3f48; border-radius: 10px; cursor: pointer; text-transform: none !important; letter-spacing: 0 !important; }
+.mode input { accent-color: var(--gold); width: 18px; height: 18px; flex: none; }
+.mode span { display: grid; }
+.mode b { color: #fff; font-size: 15px; }
+.mode small { color: #a9a290; font-size: 12px; }
+.mode:has(input:checked) { border-color: var(--gold); background: rgba(245,197,66,0.08); }
+#profile-card { background: rgba(255,255,255,0.04); border: 1px solid #3a3f48; border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; }
+.pc-top { display: flex; gap: 12px; align-items: center; }
+#pc-level { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 18px; color: #1a1305; background: linear-gradient(#ffe37a, #d49a1f); flex: none; }
+.pc-top b { display: block; font-size: 16px; }
+.pc-top small { color: #a9a290; font-size: 12px; }
+.pc-bar { height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; overflow: hidden; margin-top: 8px; }
+#pc-fill { display: block; height: 100%; width: 0; background: var(--gold); }
+.lb-name em, #scoreboard em { font-style: normal; font-size: 10px; font-weight: 900; background: var(--gold); color: #1a1305; border-radius: 4px; padding: 0 4px; }
+#team-score { position: absolute; top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; background: var(--panel); padding: 4px 10px; border-radius: 10px; font-weight: 900; }
+#team-score + #throne { top: max(46px, calc(env(safe-area-inset-top) + 36px)); }
+#team-score b { font-size: 18px; min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
+.tn { font-size: 11px; letter-spacing: 1px; padding: 2px 6px; border-radius: 4px; color: #1a1305; }
+.tn.t0 { background: #f5c542; } .tn.t1 { background: #e74c3c; color: #fff; }
+#team-score[data-mine="0"] .t0, #team-score[data-mine="1"] .t1 { outline: 2px solid #fff; }
+.tsb { width: 160px; height: 8px; display: flex; justify-content: space-between; background: rgba(255,255,255,0.12); border-radius: 4px; overflow: hidden; }
+.tsb span { height: 100%; } .b0 { background: #f5c542; } .b1 { background: #e74c3c; }
+#xp-pop { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); text-align: center; }
+.xp { font-weight: 900; color: #ffd76a; text-shadow: 0 1px 4px #000; font-size: 16px; animation: xpup 1.4s forwards; }
+@keyframes xpup { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-40px); opacity: 0; } }
+#chat-menu { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 8; background: rgba(12,14,18,0.9); border: 1px solid var(--gold); border-radius: 12px; padding: 8px; display: grid; gap: 4px; min-width: 240px; }
+#chat-menu button { text-align: left; padding: 10px 14px; min-height: 44px; border-radius: 8px; background: rgba(255,255,255,0.06); color: #fff; font-weight: 700; font-size: 15px; }
+#chat-menu button kbd { margin-right: 8px; }
+body.touch #chat-menu kbd { display: none; }
+#t-chat { width: 44px; height: 44px; left: calc(max(10px, env(safe-area-inset-left)) + 160px); top: max(10px, env(safe-area-inset-top)); font-size: 18px; }
+#t-mark { width: 44px; height: 44px; left: calc(max(10px, env(safe-area-inset-left)) + 210px); top: max(10px, env(safe-area-inset-top)); font-size: 18px; }
+body.touch #team-score { padding: 2px 8px; } body.touch #team-score b { font-size: 14px; } body.touch .tsb { width: 90px; }
+body.touch #team-score + #throne { top: 34px; }
+.say { color: #9fd8ff; }
+#menu { align-items: flex-start; }
+#menu > * { margin: auto; }
+body.touch #netinfo { top: 64px; }
+body.touch .mode { padding: 6px 10px; }
+body.touch .mode small { display: none; }

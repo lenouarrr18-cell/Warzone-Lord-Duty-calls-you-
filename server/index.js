@@ -32,7 +32,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname === '/api/rooms') {
-    const list = [...rooms.values()].map((r) => ({ name: r.name, players: r.humanCount() }));
+    const list = [...rooms.values()].map((r) => ({ name: r.name, mode: r.mode, players: r.humanCount() }));
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify(list));
     return;
@@ -63,7 +63,7 @@ wss.on('connection', (ws, req) => {
   const url = new URL(req.url, 'http://localhost');
   const name = roomName(url.searchParams.get('room'));
   let room = rooms.get(name);
-  if (!room) { room = new Room(name); rooms.set(name, room); }
+  if (!room) { room = new Room(name, url.searchParams.get('mode')); rooms.set(name, room); }
   if (room.humanCount() >= MAX_HUMANS_PER_ROOM) {
     ws.close(4000, 'Salle pleine');
     return;
@@ -74,7 +74,7 @@ wss.on('connection', (ws, req) => {
     try { msg = JSON.parse(data); } catch { return; }
     if (!msg || typeof msg !== 'object') return;
     if (!player) {
-      if (msg.t === 'join') player = room.addHuman(ws, msg.name);
+      if (msg.t === 'join') player = room.addHuman(ws, msg.name, msg.lvl);
       return;
     }
     room.onMessage(player, msg);

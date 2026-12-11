@@ -32,6 +32,13 @@ de Call of Duty et Fortnite, autour d'une mécanique originale : **la Seigneurie
 - 📱 Aide à la visée au tactile, bots moins précis à longue distance
 - 🇪🇺 Serveur en Europe (Francfort) pour réduire le ping
 
+## Nouveautés v0.3 — « Escouades & progression »
+
+- **3 modes** choisis au menu par celui qui crée la salle : 🤝 *Potes contre bots* (toute la bande ensemble face à une armée de bots qui grossit avec le nombre de joueurs), ⚔️ *Équipes* (Or contre Sang, tribut cumulé, 300 pour gagner), 👑 *Chacun pour soi*.
+- **Coéquipiers** : pas de tir ami, noms visibles à travers les murs, toujours sur la minicarte ; plusieurs coéquipiers sur le trône le capturent plus vite.
+- **Communication rapide** : `C` (ou 💬) pour 6 messages prédéfinis, `B` (ou 📍) pour poser un repère visible par l'équipe.
+- **Progression** : XP (élimination, tête, régicide, couronne, victoire), niveaux et titres de Recrue à Roi, niveau affiché à côté du nom, bilan d'XP en fin de manche. Sauvegardé dans le navigateur.
+
 ## Architecture
 ```
 client/   le jeu dans le navigateur (Three.js) : rendu, commandes, interface

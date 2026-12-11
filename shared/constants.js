@@ -33,6 +33,15 @@ export const BOT_FILL = 6;              // combattants minimum (complété par d
 export const BOT_DAMAGE_MULT = 0.5;
 export const BOT_MAX_RANGE = 65;
 
+// Modes de jeu
+export const MODES = ['coop', 'teams', 'ffa'];
+export const TEAM_NAMES = ['Or', 'Sang'];
+export const TEAM_COLORS = ['#f5c542', '#e74c3c'];
+export const WIN_TRIBUTE_TEAM = 300;
+
+// Messages rapides
+export const QUICK_CHAT = ['Au trône !', 'Besoin d\'aide !', 'Ennemi repéré !', 'Je te couvre', 'Repliez-vous !', 'Bien joué !'];
+
 // Grenades
 export const NADE_COUNT = 2;
 export const NADE_SPEED = 19;

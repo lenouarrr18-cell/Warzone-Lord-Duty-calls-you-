@@ -26,6 +26,11 @@ export class Input {
         if (e.code === 'Digit1') this.pressed.add('w0');
         if (e.code === 'Digit2') this.pressed.add('w1');
         if (e.code === 'Digit3') this.pressed.add('w2');
+        if (e.code === 'Digit4') this.pressed.add('w3');
+        if (e.code === 'Digit5') this.pressed.add('w4');
+        if (e.code === 'Digit6') this.pressed.add('w5');
+        if (e.code === 'KeyC') this.pressed.add('chat');
+        if (e.code === 'KeyB') this.pressed.add('mark');
         if (e.code === 'KeyG') this.pressed.add('nade');
         if (e.code === 'KeyF') this.pressed.add('strike');
         if (e.code === 'KeyV') this.pressed.add('radar');
@@ -159,7 +164,9 @@ export class Input {
       jump: this.pressed.has('jump') || k.has('Space'),
       reload: this.pressed.has('reload'),
       swap: this.pressed.has('swap'),
-      weapon: this.pressed.has('w0') ? 0 : this.pressed.has('w1') ? 1 : this.pressed.has('w2') ? 2 : -1,
+      weapon: [0, 1, 2, 3, 4, 5].find((i) => this.pressed.has(`w${i}`)) ?? -1,
+      chat: this.pressed.has('chat'),
+      mark: this.pressed.has('mark'),
       nade: this.pressed.has('nade'),
       strike: this.pressed.has('strike'),
       radar: this.pressed.has('radar'),
