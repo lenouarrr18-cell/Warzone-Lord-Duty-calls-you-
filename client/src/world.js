@@ -50,6 +50,15 @@ const TEX = {
     g.fillStyle = '#5a6577'; g.fillRect(s * 0.25, s * 0.25, s * 0.5, s * 0.12);
     g.strokeStyle = '#9a9a9a'; g.lineWidth = 4; g.strokeRect(s * 0.25, s * 0.25, s * 0.5, s * 0.5);
   }),
+  snow: () => canvasTex(512, (g, s) => {
+    g.fillStyle = '#e9eef4'; g.fillRect(0, 0, s, s);
+    noise(g, s, 7000, ['#dde4ec', '#f6f9fc', '#d3dbe5', '#ffffff'], 1, 5);
+    noise(g, s, 250, ['#c3ccd8', '#b7c2cf'], 3, 9);
+  }),
+  snowRoof: () => canvasTex(128, (g, s) => {
+    g.fillStyle = '#f1f4f8'; g.fillRect(0, 0, s, s);
+    noise(g, s, 900, ['#e2e8ef', '#ffffff', '#d9e0e8'], 1, 3);
+  }),
   roof: () => canvasTex(128, (g, s) => {
     g.fillStyle = '#7d7d78'; g.fillRect(0, 0, s, s);
     noise(g, s, 1200, ['#6e6e69', '#8a8a84', '#757570'], 1, 3);
@@ -119,14 +128,29 @@ function mesh(scene, geo, mat, shadows) {
   return m;
 }
 
-const BUILDING_TINTS = ['#c9c1b0', '#a9b3b8', '#c4a789', '#9ea596'];
+const THEMES = {
+  dusk: {
+    sky: ['#27466f', '#7f9cc0', '#f2b37a'], fog: ['#d9b896', 60, 230],
+    hemi: ['#c7d8f0', '#5b4a3a', 1.1], sun: ['#ffe2b8', 2.2], ground: 'ground', roof: 'roof',
+    tints: ['#c9c1b0', '#a9b3b8', '#c4a789', '#9ea596'], exposure: 1.05,
+  },
+  snow: {
+    sky: ['#3d5f88', '#b4c6dc', '#eef2f7'], fog: ['#dbe4ee', 45, 200],
+    hemi: ['#e4edff', '#7d8a9c', 1.25], sun: ['#f2f6ff', 1.7], ground: 'snow', roof: 'snowRoof',
+    tints: ['#8f9aa6', '#a7a29a', '#7f8b84', '#9c8f86'], exposure: 0.95, snowfall: true,
+  },
+};
 
 export function buildWorld(scene, map, { shadows }) {
+  const T = THEMES[map.theme] ?? THEMES.dusk;
+  const BUILDING_TINTS = T.tints;
+  const root = new THREE.Group();
+  scene.add(root);
   // Ciel dégradé.
   const skyGeo = new THREE.SphereGeometry(350, 24, 12);
-  const top = new THREE.Color('#27466f');
-  const mid = new THREE.Color('#7f9cc0');
-  const hor = new THREE.Color('#f2b37a');
+  const top = new THREE.Color(T.sky[0]);
+  const mid = new THREE.Color(T.sky[1]);
+  const hor = new THREE.Color(T.sky[2]);
   const colors = [];
   const p = skyGeo.attributes.position;
   for (let i = 0; i < p.count; i++) {
@@ -136,12 +160,12 @@ export function buildWorld(scene, map, { shadows }) {
   }
   skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   const sky = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
-  scene.add(sky);
-  scene.fog = new THREE.Fog('#d9b896', 60, 230);
+  root.add(sky);
+  scene.fog = new THREE.Fog(...T.fog);
 
   // Lumières.
-  scene.add(new THREE.HemisphereLight('#c7d8f0', '#5b4a3a', 1.1));
-  const sun = new THREE.DirectionalLight('#ffe2b8', 2.2);
+  root.add(new THREE.HemisphereLight(...T.hemi));
+  const sun = new THREE.DirectionalLight(...T.sun);
   sun.position.set(-60, 90, 40);
   if (shadows) {
     sun.castShadow = true;
@@ -151,10 +175,10 @@ export function buildWorld(scene, map, { shadows }) {
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.04;
   }
-  scene.add(sun);
+  root.add(sun);
 
   // Sol.
-  const groundTex = TEX.ground();
+  const groundTex = TEX[T.ground]();
   groundTex.repeat.set(36, 36);
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(MAP_HALF * 2 + 60, MAP_HALF * 2 + 60),
@@ -162,7 +186,7 @@ export function buildWorld(scene, map, { shadows }) {
   );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = shadows;
-  scene.add(ground);
+  root.add(ground);
 
   const court = TEX.tiles();
   court.repeat.set(FORT_HALF / 2, FORT_HALF / 2);
@@ -173,17 +197,17 @@ export function buildWorld(scene, map, { shadows }) {
   courtMesh.rotation.x = -Math.PI / 2;
   courtMesh.position.y = 0.01;
   courtMesh.receiveShadow = shadows;
-  scene.add(courtMesh);
+  root.add(courtMesh);
 
   // Boîtes par type.
   const by = (k) => map.boxes.filter((b) => b.kind === k);
   const stoneMat = new THREE.MeshStandardMaterial({ map: TEX.stone(), vertexColors: true, roughness: 0.95 });
-  mesh(scene, boxBatch([...by('wall'), ...by('tower'), ...by('stair')], { texSize: 2, colorOf: (b) => (b.kind === 'tower' ? '#b8ad99' : b.kind === 'stair' ? '#c9bfae' : '#d4cab8') }), stoneMat, shadows);
+  mesh(root, boxBatch([...by('wall'), ...by('tower'), ...by('stair')], { texSize: 2, colorOf: (b) => (b.kind === 'tower' ? '#b8ad99' : b.kind === 'stair' ? '#c9bfae' : '#d4cab8') }), stoneMat, shadows);
   const buildings = by('building');
-  mesh(scene, boxBatch(buildings, { texSize: 3, top: false, colorOf: (b) => BUILDING_TINTS[b.tint ?? 0] }), new THREE.MeshStandardMaterial({ map: TEX.facade(), vertexColors: true, roughness: 0.9 }), shadows);
-  mesh(scene, boxBatch(buildings, { texSize: 4, sides: false }), new THREE.MeshStandardMaterial({ map: TEX.roof(), roughness: 1 }), shadows);
-  mesh(scene, boxBatch(by('crate'), { texSize: 1.4 }), new THREE.MeshStandardMaterial({ map: TEX.crate(), roughness: 0.9 }), shadows);
-  mesh(scene, boxBatch([...by('lowwall'), ...by('boundary')], { texSize: 2, colorOf: (b) => (b.kind === 'boundary' ? '#7d7f84' : '#d0d0c8') }), new THREE.MeshStandardMaterial({ map: TEX.concrete(), vertexColors: true, roughness: 1 }), shadows);
+  mesh(root, boxBatch(buildings, { texSize: 3, top: false, colorOf: (b) => BUILDING_TINTS[b.tint ?? 0] }), new THREE.MeshStandardMaterial({ map: TEX.facade(), vertexColors: true, roughness: 0.9 }), shadows);
+  mesh(root, boxBatch(buildings, { texSize: 4, sides: false }), new THREE.MeshStandardMaterial({ map: TEX[T.roof](), roughness: 1 }), shadows);
+  mesh(root, boxBatch(by('crate'), { texSize: 1.4 }), new THREE.MeshStandardMaterial({ map: TEX.crate(), roughness: 0.9 }), shadows);
+  mesh(root, boxBatch([...by('lowwall'), ...by('boundary')], { texSize: 2, colorOf: (b) => (b.kind === 'boundary' ? '#7d7f84' : '#d0d0c8') }), new THREE.MeshStandardMaterial({ map: TEX.concrete(), vertexColors: true, roughness: 1 }), shadows);
 
   // Créneaux décoratifs sur les murs et les tours.
   const merlons = [];
@@ -205,7 +229,7 @@ export function buildWorld(scene, map, { shadows }) {
       }
     }
   }
-  mesh(scene, boxBatch(merlons, { texSize: 2, colorOf: () => '#cfc5b2' }), stoneMat, shadows);
+  mesh(root, boxBatch(merlons, { texSize: 2, colorOf: () => '#cfc5b2' }), stoneMat, shadows);
 
   // Le trône : estrade, siège, mât et bannière.
   const throne = new THREE.Group();
@@ -230,7 +254,7 @@ export function buildWorld(scene, map, { shadows }) {
   flag.position.set(0.06, 7.2, 0.8);
   throne.add(flag);
   throne.traverse((o) => { if (o.isMesh) { o.castShadow = shadows; o.receiveShadow = shadows; } });
-  scene.add(throne);
+  root.add(throne);
 
   // Bannières sur les tours (elles prennent la couleur du Seigneur).
   const bannerMat = new THREE.MeshStandardMaterial({ color: '#888888', side: THREE.DoubleSide, roughness: 0.8 });
@@ -240,7 +264,7 @@ export function buildWorld(scene, map, { shadows }) {
       const off = TOWER_S / 2 + 0.03;
       if (face === 'x') { bn.position.set(sx * (FORT_HALF + off), TOWER_H - 2.2, sz * FORT_HALF); bn.rotation.y = Math.PI / 2; }
       else { bn.position.set(sx * FORT_HALF, TOWER_H - 2.2, sz * (FORT_HALF + off)); }
-      scene.add(bn);
+      root.add(bn);
     }
   }
 
@@ -249,18 +273,18 @@ export function buildWorld(scene, map, { shadows }) {
   const ring = new THREE.Mesh(new THREE.RingGeometry(CAPTURE_RADIUS - 0.3, CAPTURE_RADIUS, 64), ringMat);
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.04;
-  scene.add(ring);
+  root.add(ring);
   const fillMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false });
   const fill = new THREE.Mesh(new THREE.CircleGeometry(CAPTURE_RADIUS - 0.3, 64), fillMat);
   fill.rotation.x = -Math.PI / 2;
   fill.position.y = 0.03;
-  scene.add(fill);
+  root.add(fill);
 
   // Colonne de lumière visible de loin au-dessus du trône.
   const beamMat = new THREE.MeshBasicMaterial({ color: '#ffd76a', transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide, fog: false });
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 120, 12, 1, true), beamMat);
   beam.position.y = 60;
-  scene.add(beam);
+  root.add(beam);
 
   const neutral = new THREE.Color('#dddddd');
   const tmp = new THREE.Color();
@@ -268,10 +292,50 @@ export function buildWorld(scene, map, { shadows }) {
   const flagPos = flagGeo.attributes.position;
   const flagBase = Float32Array.from(flagPos.array);
 
+  // Neige qui tombe autour du joueur (carte enneigée).
+  let flakes = null;
+  if (T.snowfall) {
+    const N = shadows ? 2500 : 1200;
+    const arr = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      arr[i * 3] = (Math.random() - 0.5) * 80;
+      arr[i * 3 + 1] = Math.random() * 30;
+      arr[i * 3 + 2] = (Math.random() - 0.5) * 80;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    flakes = new THREE.Points(g, new THREE.PointsMaterial({
+      color: '#ffffff', size: 0.16, transparent: true, opacity: 0.9, depthWrite: false,
+      map: canvasTex(32, (g, n) => { const r = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); r.addColorStop(0, '#fff'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, n, n); }, false),
+    }));
+    flakes.frustumCulled = false;
+    root.add(flakes);
+  }
+
   return {
     sun,
-    update(dt, game, colorOf) {
+    exposure: T.exposure,
+    dispose() {
+      scene.remove(root);
+      root.traverse((o) => {
+        o.geometry?.dispose();
+        const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+        for (const m of mats) { m.map?.dispose(); m.dispose(); }
+      });
+    },
+    update(dt, game, colorOf, cam) {
       time += dt;
+      if (flakes && cam) {
+        flakes.position.set(Math.round(cam.position.x / 10) * 10, 0, Math.round(cam.position.z / 10) * 10);
+        const a = flakes.geometry.attributes.position;
+        for (let i = 0; i < a.count; i++) {
+          let y = a.getY(i) - dt * 2.2;
+          if (y < 0) y += 30;
+          a.setY(i, y);
+          a.setX(i, a.getX(i) + Math.sin(time + i) * dt * 0.3);
+        }
+        a.needsUpdate = true;
+      }
       const lordColor = game.l ? colorOf(game.l) : null;
       const capColor = game.c ? colorOf(game.c) : null;
       flagMat.color.lerp(tmp.set(lordColor ?? '#dddddd'), 0.1);

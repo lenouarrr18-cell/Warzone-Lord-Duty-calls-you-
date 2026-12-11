@@ -1,4 +1,4 @@
-# Mettre LORDFALL en ligne (gratuit) et jouer avec ses potes
+# Mettre Warzon Lord en ligne (gratuit) et jouer avec ses potes
 
 ## Option 1 — En ligne pour tout le monde : Render (gratuit, ~10 minutes)
 

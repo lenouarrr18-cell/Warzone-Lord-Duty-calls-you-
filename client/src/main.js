@@ -1,6 +1,6 @@
-// LORDFALL — client : boucle de jeu, prédiction locale, interpolation des autres joueurs.
+// Warzon Lord : Duty calls you — client (© 2026 lenouarrr18-cell, tous droits réservés) : boucle de jeu, prédiction locale, interpolation des autres joueurs.
 import * as THREE from 'three';
-import { buildMap } from '../../shared/map.js';
+import { getMap } from '../../shared/map.js';
 import * as C from '../../shared/constants.js';
 import { WEAPONS, WEAPON_ORDER, dirFromAngles } from '../../shared/weapons.js';
 import { stepPhysics, raycastBoxes, rayGround, rayPlayer } from '../../shared/physics.js';
@@ -13,6 +13,7 @@ import { Hud, esc } from './hud.js';
 import { Sfx } from './audio.js';
 import { Effects } from './effects.js';
 import { Profile, XP } from './profile.js';
+import { Daily } from './challenges.js';
 
 const $ = (id) => document.getElementById(id);
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -42,8 +43,9 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 
-const map = buildMap(C.MAP_SEED);
-const world = buildWorld(scene, map, { shadows: !isTouch });
+let map = getMap(0);
+let world = buildWorld(scene, map, { shadows: !isTouch });
+renderer.toneMappingExposure = world.exposure;
 const hud = new Hud();
 const sfx = new Sfx();
 const fx = new Effects(scene);
@@ -51,6 +53,16 @@ const input = new Input(canvas, $('touch'), isTouch);
 const view = createViewModel();
 camera.add(view.group);
 const minimap = new Minimap($('minimap'), map);
+
+// Change de carte (rotation à chaque manche).
+function loadMap(id) {
+  if (map.id === id) return;
+  world.dispose();
+  map = getMap(id);
+  world = buildWorld(scene, map, { shadows: !isTouch });
+  renderer.toneMappingExposure = world.exposure;
+  minimap.setMap(map);
+}
 
 // Marqueur rouge au-dessus des ennemis repérés par le radar (visible à travers les murs).
 const RADAR_MAT = new THREE.MeshBasicMaterial({ color: '#ff3b30', depthTest: false, transparent: true, opacity: 0.9 });
@@ -72,6 +84,8 @@ let winTribute = C.WIN_TRIBUTE;
 let mode = 'ffa';
 let myTeam = -1;
 const profile = new Profile();
+const daily = new Daily();
+let skin = Math.max(0, Math.min(C.SKIN_COUNT - 1, Number(localStorage.getItem('lf_skin')) || 0));
 let marks = [];
 let chatOpen = false;
 const me = {
@@ -118,6 +132,50 @@ function renderProfile() {
 }
 renderProfile();
 
+function renderSkins() {
+  const lvl = profile.info.level;
+  if (C.SKINS[skin].lvl > lvl) skin = 0;
+  $('skins').innerHTML = C.SKINS.map((k, i) => {
+    const locked = k.lvl > lvl;
+    return `<button class="skin${i === skin ? ' on' : ''}${locked ? ' locked' : ''}" data-i="${i}" title="${esc(k.name)}">${k.icon}${locked ? `<small>${k.lvl}</small>` : ''}</button>`;
+  }).join('');
+  $('skin-name').textContent = `Skin : ${C.SKINS[skin].name}`;
+}
+$('skins').addEventListener('click', (e) => {
+  const b = e.target.closest('.skin');
+  if (!b) return;
+  const i = Number(b.dataset.i);
+  const k = C.SKINS[i];
+  if (k.lvl > profile.info.level) { $('skin-name').textContent = `🔒 ${k.name} : débloqué au niveau ${k.lvl}`; return; }
+  skin = i;
+  localStorage.setItem('lf_skin', skin);
+  renderSkins();
+});
+
+function renderDaily() {
+  daily.load();
+  $('daily-list').innerHTML = daily.list.map((c, i) => {
+    const p = daily.progress[i];
+    const done = p >= c.n;
+    return `<div class="dl${done ? ' done' : ''}"><span>${done ? '✅ ' : ''}${esc(c.text)}</span><em>${done ? 'fait' : `${p}/${c.n} · +${c.xp} XP`}</em><div class="bar"><span style="width:${(p / c.n) * 100}%"></span></div></div>`;
+  }).join('');
+}
+
+function renderMenu() { renderProfile(); renderSkins(); renderDaily(); }
+renderMenu();
+
+$('save-code').addEventListener('click', async (e) => {
+  const code = profile.exportCode();
+  try { await navigator.clipboard.writeText(code); e.currentTarget.textContent = '✔ Code copié'; } catch { prompt('Garde ce code précieusement (il remet ta progression sur un autre appareil) :', code); }
+  setTimeout(() => { $('save-code').textContent = '💾 Mon code de sauvegarde'; }, 2000);
+});
+$('load-code').addEventListener('click', () => {
+  const code = prompt('Colle ton code de sauvegarde (WL1-…) :');
+  if (!code) return;
+  if (profile.importCode(code)) { renderMenu(); $('menu-status').textContent = '✔ Progression récupérée !'; }
+  else $('menu-status').textContent = 'Code invalide.';
+});
+
 // Messages rapides
 $('chat-menu').innerHTML = C.QUICK_CHAT.map((t, i) => `<button data-i="${i}"><kbd>${i + 1}</kbd>${esc(t)}</button>`).join('');
 $('chat-menu').addEventListener('click', (e) => {
@@ -144,7 +202,7 @@ function inviteLink() {
 async function copyInvite(btn) {
   const link = inviteLink();
   try {
-    if (navigator.share && isTouch) await navigator.share({ title: 'LORDFALL', text: 'Viens prendre le trône avec moi !', url: link });
+    if (navigator.share && isTouch) await navigator.share({ title: C.GAME_TITLE, text: 'Viens prendre le trône avec moi !', url: link });
     else { await navigator.clipboard.writeText(link); btn.textContent = 'Lien copié ✔'; }
   } catch {
     prompt('Copie ce lien et envoie-le à tes potes :', link);
@@ -207,7 +265,7 @@ function leaveGame(reason) {
   setChat(false);
   for (const mk of marks) scene.remove(mk.mesh);
   marks = [];
-  renderProfile();
+  renderMenu();
   me.alive = false;
   if (document.pointerLockElement) document.exitPointerLock();
   menuCam();
@@ -225,7 +283,7 @@ $('pause-quit').addEventListener('click', (e) => { e.stopPropagation(); net?.clo
 // ---------- Réseau ----------
 function handlers(name) {
   return {
-    open() { net.send({ t: 'join', name, lvl: profile.info.level }); },
+    open() { net.send({ t: 'join', name, lvl: profile.info.level, skin }); },
     close(e) { leaveGame(e.code === 4000 ? 'Salle pleine (16 joueurs max).' : 'Déconnecté du serveur.'); },
     welcome(m) {
       myId = m.id;
@@ -233,6 +291,7 @@ function handlers(name) {
       mode = m.mode;
       myTeam = m.team;
       profile.roundXp = 0;
+      loadMap(m.map ?? 0);
       enterGame();
       if (mode !== chosenMode()) hud.feed(`Cette salle est en mode ${MODE_LABEL[mode]}`);
       if (mode === 'coop') hud.banner('🤝 TOI ET TES POTES CONTRE L\'ARMÉE DES BOTS', 'small');
@@ -260,10 +319,10 @@ function handlers(name) {
         }
         let r = remotes.get(id);
         if (!r) {
-          const model = createSoldier(colorOf(id));
+          const model = createSoldier(colorOf(id), roster.get(id)?.skin ?? 0);
           model.setName(nameOf(id));
           scene.add(model.group);
-          r = { model, buf: [], alive: true, hp: 100, widx: 0, name: nameOf(id), pos: new THREE.Vector3(x, y, z), lastPos: new THREE.Vector3(x, y, z), yaw, pitch };
+          r = { model, color: roster.get(id)?.color, buf: [], alive: true, hp: 100, widx: 0, name: nameOf(id), pos: new THREE.Vector3(x, y, z), lastPos: new THREE.Vector3(x, y, z), yaw, pitch };
           remotes.set(id, r);
           setAllyLabel(r, isAlly(id));
         }
@@ -289,11 +348,22 @@ function handlers(name) {
     },
     roster(m) {
       roster.clear();
-      for (const [id, name, color, bot, kills, deaths, tribute, team, level] of m.p) {
-        roster.set(id, { id, name, color, bot: !!bot, kills, deaths, tribute, team, level });
+      for (const [id, name, color, bot, kills, deaths, tribute, team, level, sk] of m.p) {
+        roster.set(id, { id, name, color, bot: !!bot, kills, deaths, tribute, team, level, skin: sk ?? 0 });
       }
       if (roster.has(myId)) myTeam = roster.get(myId).team;
       for (const [id, r] of remotes) {
+        const info = roster.get(id);
+        if (info && (r.model.skin !== info.skin || r.color !== info.color)) {
+          // Skin ou couleur reçus après la création : on reconstruit le soldat.
+          scene.remove(r.model.group);
+          r.model.dispose();
+          r.model = createSoldier(info.color, info.skin);
+          r.model.setWeapon(r.widx);
+          r.name = null; r.ally = undefined; r.mark = null; r.ring = null;
+          scene.add(r.model.group);
+        }
+        r.color = info?.color;
         const n = nameOf(id);
         if (r.name !== n) { r.name = n; r.model.setName(n); r.ally = undefined; }
         setAllyLabel(r, isAlly(id));
@@ -363,6 +433,12 @@ function handlers(name) {
         sfx.kill();
         profile.kills++;
         gainXp(XP.kill, 'Élimination');
+        track('kill');
+        if (m.head) track('head');
+        if (m.reg) track('regicide');
+        if (m.c === 'nade') track('nade');
+        else if (m.c === 'strike') track('strike');
+        else if (me.weapon === 'sniper' || me.weapon === 'smg') track(me.weapon);
         if (m.head) gainXp(XP.head, 'Tir à la tête');
         if (m.reg) gainXp(XP.regicide, 'Régicide');
         if (m.reg) hud.banner(`👑 RÉGICIDE ! +${C.REGICIDE_BONUS + C.KILL_TRIBUTE} tribut`, 'gold');
@@ -375,6 +451,7 @@ function handlers(name) {
       sfx.crown();
       if (m.id === myId) {
         gainXp(XP.crown, 'Couronné');
+        track('crown');
         me.strikeReady = performance.now() + 3000;
         me.radarReady = performance.now();
         hud.feed(isTouch ? 'Pouvoirs débloqués : boutons ☄ et 📡' : 'Pouvoirs débloqués : [F] Frappe royale · [V] Radar');
@@ -391,8 +468,9 @@ function handlers(name) {
     win(m) {
       sfx.crown();
       const won = teamMode() ? m.team === myTeam : m.id === myId;
-      if (won) { profile.wins++; gainXp(XP.win, 'Victoire'); }
+      if (won) { profile.wins++; gainXp(XP.win, 'Victoire'); track('win'); }
       gainXp(XP.round, 'Manche jouée');
+      track('round');
       let title;
       if (mode === 'coop') title = won ? '🏆 VICTOIRE ! LES BOTS SONT ÉCRASÉS' : '💀 DÉFAITE… LES BOTS GARDENT LE TRÔNE';
       else if (mode === 'teams') title = won ? `🏆 VICTOIRE DE L'ÉQUIPE ${C.TEAM_NAMES[m.team].toUpperCase()} !` : `💀 DÉFAITE — L'ÉQUIPE ${C.TEAM_NAMES[m.team].toUpperCase()} GAGNE`;
@@ -401,8 +479,10 @@ function handlers(name) {
       const i = profile.info;
       hud.showDeath(title, `+${profile.roundXp} XP cette manche · Niveau ${i.level} ${i.title} (${i.into}/${i.need}) · Nouvelle manche dans ${C.ROUND_END_DELAY} s`);
     },
-    round() {
+    round(m) {
       profile.roundXp = 0;
+      loadMap(m.map ?? 0);
+      hud.feed(`🗺️ Carte : <b>${esc(map.name)}</b>`);
       hud.hideDeath();
       strikes = [];
       hud.banner('NOUVELLE MANCHE — PRENEZ LE TRÔNE !', 'small');
@@ -428,6 +508,15 @@ function handlers(name) {
 }
 
 // ---------- Progression & équipe ----------
+function track(ev) {
+  for (const c of daily.track(ev)) {
+    setTimeout(() => {
+      hud.banner(`🎯 DÉFI DU JOUR ACCOMPLI : ${c.text.toUpperCase()}`, 'gold');
+      gainXp(c.xp, 'Défi du jour');
+    }, 1200);
+  }
+}
+
 function gainXp(amount, why) {
   const up = profile.add(amount);
   hud.xp(`+${amount} XP · ${why}`);
@@ -769,7 +858,7 @@ function update(dt) {
   }
 
   updateRemotes(dt);
-  world.update(dt, game, colorOf);
+  world.update(dt, game, colorOf, camera);
   fx.update(dt);
   if (playing) {
     hud.update(dt, {
@@ -831,5 +920,5 @@ const menuCam = () => {
 };
 menuCam();
 resize();
-if (params.has('debug')) window.__lf = { profile, roster, me, remotes, camera, scene, createSoldier, makeCrown, fx, hud, hold: false, fakeLord: false };
+if (params.has('debug')) window.__lf = { loadMap, profile, roster, me, remotes, camera, scene, createSoldier, makeCrown, fx, hud, hold: false, fakeLord: false };
 requestAnimationFrame(frame);

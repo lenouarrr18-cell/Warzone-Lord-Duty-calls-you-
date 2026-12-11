@@ -18,6 +18,12 @@ export function titleOf(level) {
   return t;
 }
 
+function checksum(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36);
+}
+
 export class Profile {
   constructor() {
     this.xp = 0;
@@ -27,7 +33,26 @@ export class Profile {
     this.roundXp = 0;
   }
   save() {
-    try { localStorage.setItem(KEY, JSON.stringify({ xp: this.xp, kills: this.kills, wins: this.wins })); } catch { /* stockage indisponible */ }
+    try { localStorage.setItem(KEY, JSON.stringify(this.data())); } catch { /* stockage indisponible */ }
+  }
+  data() { return { xp: this.xp, kills: this.kills, wins: this.wins }; }
+  // Code de sauvegarde : permet de retrouver sa progression sur un autre appareil.
+  exportCode() {
+    const json = JSON.stringify(this.data());
+    return `WL1-${btoa(json).replace(/=+$/, '')}-${checksum(json)}`;
+  }
+  importCode(code) {
+    const m = /^WL1-([A-Za-z0-9+/]+)-([a-z0-9]+)$/.exec(String(code).trim());
+    if (!m) return false;
+    let json;
+    try { json = atob(m[1]); } catch { return false; }
+    if (checksum(json) !== m[2]) return false;
+    let d;
+    try { d = JSON.parse(json); } catch { return false; }
+    if (![d.xp, d.kills, d.wins].every((v) => Number.isInteger(v) && v >= 0)) return false;
+    Object.assign(this, { xp: d.xp, kills: d.kills, wins: d.wins });
+    this.save();
+    return true;
   }
   get info() { return levelInfo(this.xp); }
   // Ajoute de l'XP ; renvoie le nouveau niveau s'il y a eu une montée de niveau.

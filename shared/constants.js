@@ -60,3 +60,18 @@ export const STRIKE_DAMAGE = 95;
 export const STRIKE_RANGE = 90;
 export const RADAR_COOLDOWN = 20;
 export const RADAR_DURATION = 6;
+
+// v0.4
+export const GAME_TITLE = 'Warzon Lord : Duty calls you';
+export const GAME_AUTHOR = 'lenouarrr18-cell';
+export const SKINS = [
+  { name: 'Standard', icon: '🪖', lvl: 1 },
+  { name: 'Béret', icon: '🎖️', lvl: 2 },
+  { name: 'Cagoule', icon: '🥷', lvl: 4 },
+  { name: 'Plumet', icon: '🪶', lvl: 6 },
+  { name: 'Cape', icon: '🦸', lvl: 10 },
+  { name: 'Crâne', icon: '💀', lvl: 15 },
+  { name: 'Épaulettes d\'or', icon: '⚜️', lvl: 20 },
+  { name: 'Armure royale', icon: '👑', lvl: 30 },
+];
+export const SKIN_COUNT = SKINS.length;

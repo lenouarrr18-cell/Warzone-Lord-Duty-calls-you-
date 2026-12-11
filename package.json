@@ -1,18 +1,22 @@
 {
-  "name": "lordfall",
-  "version": "0.1.0",
+  "name": "warzon-lord",
+  "version": "0.4.0",
   "private": true,
-  "description": "LORDFALL - shooter multijoueur cross-play (PC, Android, iOS) dans le navigateur",
+  "description": "Warzon Lord : Duty calls you — shooter multijoueur cross-play (PC, Android, iOS) dans le navigateur",
   "type": "module",
   "scripts": {
-    "build": "esbuild client/src/main.js --bundle --format=esm --minify --sourcemap --target=es2020 --outfile=client/dist/main.js",
+    "build": "esbuild client/src/main.js --bundle --format=esm --minify --sourcemap --target=es2020 --legal-comments=eof \"--banner:js=/*! Warzon Lord : Duty calls you - (c) 2026 lenouarrr18-cell. Tous droits reserves. Bibliotheques tierces (three.js, MIT) : voir licences.txt */\" --outfile=client/dist/main.js && cp THIRD_PARTY_NOTICES.md client/licences.txt",
     "dev": "npm run build && node server/index.js",
     "start": "node server/index.js"
   },
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
     "esbuild": "^0.28.2",
     "three": "^0.187.0",
     "ws": "^8.23.2"
-  }
+  },
+  "author": "lenouarrr18-cell",
+  "license": "UNLICENSED"
 }

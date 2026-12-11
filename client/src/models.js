@@ -50,7 +50,52 @@ function makeLabel(text, color) {
 }
 
 // Soldat tourné vers -Z (même convention que la caméra).
-export function createSoldier(color) {
+const GOLD = new THREE.MeshStandardMaterial({ color: '#d9ad3c', metalness: 0.8, roughness: 0.3 });
+const BONE = new THREE.MeshStandardMaterial({ color: '#ece6d6', roughness: 0.6 });
+const BLACK = new THREE.MeshStandardMaterial({ color: '#16171a', roughness: 0.9 });
+const PLUME = new THREE.MeshStandardMaterial({ color: '#c0262d', roughness: 0.8 });
+
+// Accessoires selon le skin (voir SKINS dans shared/constants.js).
+function addSkin(upper, skin, team, helmet) {
+  if (skin === 1) { // béret
+    helmet.scale.set(1.05, 0.55, 1.05);
+    helmet.position.set(0.04, 0.97, 0.02);
+    helmet.rotation.z = -0.25;
+  }
+  if (skin === 2) { // cagoule
+    upper.add(box(0.32, 0.18, 0.04, BLACK, 0, 0.74, -0.15));
+  }
+  if (skin === 3) { // plumet
+    const p = box(0.06, 0.34, 0.2, PLUME, 0, 1.18, 0.04);
+    p.rotation.x = 0.35;
+    upper.add(p);
+  }
+  if (skin === 4) { // cape
+    const cape = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 1.1), team);
+    cape.material = team.clone();
+    cape.material.side = THREE.DoubleSide;
+    cape.material.color.multiplyScalar(0.6);
+    cape.userData.ownMat = true;
+    cape.position.set(0, 0.15, 0.2);
+    cape.rotation.x = -0.12;
+    upper.add(cape);
+  }
+  if (skin === 5) { // masque de crâne
+    upper.add(box(0.31, 0.22, 0.04, BONE, 0, 0.78, -0.16));
+    upper.add(box(0.07, 0.06, 0.02, BLACK, -0.07, 0.82, -0.185));
+    upper.add(box(0.07, 0.06, 0.02, BLACK, 0.07, 0.82, -0.185));
+  }
+  if (skin === 6 || skin === 7) { // épaulettes d'or
+    upper.add(box(0.18, 0.08, 0.3, GOLD, 0.32, 0.6, 0));
+    upper.add(box(0.18, 0.08, 0.3, GOLD, -0.32, 0.6, 0));
+  }
+  if (skin === 7) { // armure royale
+    upper.add(box(0.62, 0.36, 0.38, GOLD, 0, 0.38, 0));
+    upper.add(box(0.06, 0.12, 0.3, GOLD, 0, 1.1, 0.02));
+  }
+}
+
+export function createSoldier(color, skin = 0) {
   const group = new THREE.Group();
   const team = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
   const legL = box(0.22, 0.8, 0.26, GEAR, -0.13, 0.4, 0);
@@ -65,8 +110,10 @@ export function createSoldier(color) {
   upper.add(box(0.56, 0.62, 0.32, team, 0, 0.32, 0));        // torse
   upper.add(box(0.6, 0.4, 0.36, GEAR, 0, 0.36, 0));          // gilet
   upper.add(box(0.3, 0.3, 0.3, SKIN, 0, 0.8, 0));            // tête
-  upper.add(box(0.36, 0.14, 0.38, team, 0, 0.98, 0.02));     // casque
-  upper.add(box(0.32, 0.06, 0.04, GEAR, 0, 0.82, -0.16));    // lunettes
+  const helmet = box(0.36, 0.14, 0.38, team, 0, 0.98, 0.02); // casque
+  upper.add(helmet);
+  if (skin !== 2 && skin !== 5) upper.add(box(0.32, 0.06, 0.04, GEAR, 0, 0.82, -0.16)); // lunettes
+  addSkin(upper, skin, team, helmet);
   const armR = box(0.14, 0.14, 0.5, team, 0.24, 0.42, -0.22);
   const armL = box(0.14, 0.14, 0.5, team, -0.14, 0.42, -0.3);
   armL.rotation.y = 0.5;
@@ -90,7 +137,7 @@ export function createSoldier(color) {
 
   let walk = 0;
   return {
-    group, upper, crown, label,
+    group, upper, crown, label, skin,
     setName(name) {
       group.remove(this.label);
       this.label.material.map.dispose();
@@ -111,7 +158,7 @@ export function createSoldier(color) {
       upper.rotation.x = pitch * 0.6;
     },
     dispose() {
-      group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+      group.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (o.userData.ownMat) o.material.dispose(); } });
       team.dispose();
       this.label.material.map.dispose();
     },

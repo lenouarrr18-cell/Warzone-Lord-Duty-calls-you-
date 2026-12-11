@@ -1,4 +1,6 @@
-# LORDFALL — *Prends le trône. Garde-le.*
+# Warzon Lord : Duty calls you — *Prends le trône. Garde-le.*
+
+> © 2026 lenouarrr18-cell — Tous droits réservés. Jeu créé et détenu par lenouarrr18-cell. Voir [LICENSE](LICENSE).
 
 Shooter multijoueur gratuit **PC / Android / iPhone**, directement dans le navigateur, dans l'esprit
 de Call of Duty et Fortnite, autour d'une mécanique originale : **la Seigneurie**.
@@ -38,6 +40,18 @@ de Call of Duty et Fortnite, autour d'une mécanique originale : **la Seigneurie
 - **Coéquipiers** : pas de tir ami, noms visibles à travers les murs, toujours sur la minicarte ; plusieurs coéquipiers sur le trône le capturent plus vite.
 - **Communication rapide** : `C` (ou 💬) pour 6 messages prédéfinis, `B` (ou 📍) pour poser un repère visible par l'équipe.
 - **Progression** : XP (élimination, tête, régicide, couronne, victoire), niveaux et titres de Recrue à Roi, niveau affiché à côté du nom, bilan d'XP en fin de manche. Sauvegardé dans le navigateur.
+
+## Nouveautés v0.4 — « Warzon Lord »
+
+- **Nouveau nom** : *Warzon Lord : Duty calls you*, avec la mention de droits de l'auteur dans le jeu, le code et le fichier [LICENSE](LICENSE).
+- **2e carte : Citadelle des Neiges** (neige qui tombe, ville plus dense, plus de couverts). Les cartes changent à chaque manche.
+- **8 skins** à débloquer avec le niveau : Béret (2), Cagoule (4), Plumet (6), Cape (10), Crâne (15), Épaulettes d'or (20), Armure royale (30). Tout le monde voit ton skin.
+- **Défis du jour** : 3 défis par jour, les mêmes pour tous, qui rapportent de l'XP en plus.
+- **Code de sauvegarde** : copie ton code et colle-le sur un autre appareil pour retrouver ta progression.
+
+## Droits et licences
+
+Le jeu est la propriété de lenouarrr18-cell (voir [LICENSE](LICENSE)). Il utilise three.js et ws, sous licence MIT ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 
 ## Architecture
 ```

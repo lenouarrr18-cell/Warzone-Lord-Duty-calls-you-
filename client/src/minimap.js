@@ -16,6 +16,8 @@ export class Minimap {
     this.size = 0;
   }
 
+  setMap(map) { this.map = map; this.size = 0; }
+
   // Pré-dessine la carte statique à la bonne taille.
   prepare() {
     const css = this.canvas.clientWidth || 150;
@@ -27,7 +29,7 @@ export class Minimap {
     const off = document.createElement('canvas');
     off.width = off.height = size;
     const g = off.getContext('2d');
-    g.fillStyle = '#3d3f2e';
+    g.fillStyle = this.map.theme === 'snow' ? '#cdd6e0' : '#3d3f2e';
     g.fillRect(0, 0, size, size);
     const k = size / (MAP_HALF * 2);
     for (const b of this.map.boxes) {

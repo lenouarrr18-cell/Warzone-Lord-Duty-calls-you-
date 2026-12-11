@@ -1,5 +1,5 @@
 // Une salle de jeu : le serveur est l'autorité sur les dégâts, les morts, le trône et le score.
-import { buildMap, FORT_HALF } from '../shared/map.js';
+import { getMap, MAPS, FORT_HALF } from '../shared/map.js';
 import * as C from '../shared/constants.js';
 import { WEAPONS, WEAPON_ORDER, damageAt } from '../shared/weapons.js';
 import { raycastBoxes, rayGround, rayPlayer, stepProjectile, surfaceHeight } from '../shared/physics.js';
@@ -18,7 +18,6 @@ const TEAM_PALETTES = [
   ['#f5c542', '#e8a317', '#ffd76a', '#d4a93a', '#f0b429', '#ffe08a', '#c99a2e', '#ffcf4d', '#e6c35c', '#b8860b', '#fff0a8', '#daa520'],
   ['#e74c3c', '#c0392b', '#ff6b6b', '#d35454', '#a93226', '#ff8a80', '#b03a2e', '#e55039', '#ff4757', '#c44569', '#ff9f9f', '#8e1b1b'],
 ];
-const MAP = buildMap(C.MAP_SEED);
 let nextId = 1;
 
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -35,7 +34,8 @@ export class Room {
     this.name = name;
     this.mode = C.MODES.includes(mode) ? mode : 'ffa';
     this.teamMode = this.mode !== 'ffa';
-    this.map = MAP;
+    this.mapId = 0;
+    this.map = getMap(0);
     this.players = new Map();
     this.lordId = null;
     this.capper = null;
@@ -103,11 +103,12 @@ export class Room {
     return p;
   }
 
-  addHuman(ws, rawName, rawLevel) {
+  addHuman(ws, rawName, rawLevel, rawSkin) {
     const level = Math.max(0, Math.min(99, Math.floor(Number(rawLevel) || 0)));
     const p = this.makePlayer(sanitizeName(rawName), false, ws, this.humanTeam(), level);
+    p.skin = Math.max(0, Math.min(C.SKIN_COUNT - 1, Math.floor(Number(rawSkin) || 0)));
     this.send(p, {
-      t: 'welcome', id: p.id, room: this.name, st: now(), mode: this.mode, team: p.team,
+      t: 'welcome', id: p.id, room: this.name, st: now(), mode: this.mode, team: p.team, map: this.mapId,
       win: this.teamMode ? C.WIN_TRIBUTE_TEAM : C.WIN_TRIBUTE,
     });
     this.spawn(p);
@@ -149,6 +150,7 @@ export class Room {
         const usedNames = new Set([...this.players.values()].map((b) => b.name));
         const name = BOT_NAMES.find((n) => !usedNames.has(n)) ?? `Mercenaire ${nextId}`;
         const b = this.makePlayer(name, true, null, team);
+        b.skin = Math.floor(Math.random() * 6);
         bots.push(b);
         this.spawn(b);
       }
@@ -476,11 +478,15 @@ export class Room {
     this.capProgress = 0;
     this.nades = [];
     this.shells = [];
+    // Rotation des cartes à chaque manche (annoncée avant les réapparitions).
+    this.mapId = (this.mapId + 1) % MAPS.length;
+    this.map = getMap(this.mapId);
+    this.broadcast({ t: 'round', map: this.mapId });
     for (const p of this.players.values()) {
       p.kills = 0; p.deaths = 0; p.tribute = 0;
+      p.brain?.reset?.();
       this.spawn(p);
     }
-    this.broadcast({ t: 'round' });
     this.broadcastRoster();
   }
 
@@ -584,7 +590,7 @@ export class Room {
 
   broadcastRoster() {
     this.rosterTimer = 0;
-    const list = [...this.players.values()].map((p) => [p.id, p.name, p.color, p.isBot ? 1 : 0, p.kills, p.deaths, Math.floor(p.tribute), p.team, p.level]);
+    const list = [...this.players.values()].map((p) => [p.id, p.name, p.color, p.isBot ? 1 : 0, p.kills, p.deaths, Math.floor(p.tribute), p.team, p.level, p.skin ?? 0]);
     this.broadcast({ t: 'roster', p: list });
   }
 

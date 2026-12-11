@@ -3,14 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <title>LORDFALL</title>
+  <title>Warzon Lord : Duty calls you</title>
   <meta name="description" content="Prends le trône. Garde-le. Shooter multijoueur gratuit sur PC, Android et iPhone.">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#14161a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="LORDFALL">
+  <meta name="apple-mobile-web-app-title" content="Warzon Lord">
+  <meta name="author" content="lenouarrr18-cell">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="stylesheet" href="style.css">
@@ -84,11 +85,19 @@
 
   <div id="menu">
     <div class="menu-card">
-      <h1>LORDFALL</h1>
+      <h1>WARZON LORD</h1>
+      <p class="subtitle">DUTY CALLS YOU</p>
       <p class="tag">Prends le trône. Garde-le.</p>
       <div id="profile-card">
         <div class="pc-top"><span id="pc-level">1</span><div><b id="pc-title">Recrue</b><small id="pc-xp">0 / 300 XP</small></div></div>
         <div class="pc-bar"><span id="pc-fill"></span></div>
+        <div id="skins" aria-label="Skin"></div>
+        <div id="skin-name"></div>
+        <div class="pc-save"><button id="save-code" class="ghost small">💾 Mon code de sauvegarde</button><button id="load-code" class="ghost small">📥 Charger un code</button></div>
+      </div>
+      <div id="daily">
+        <div class="daily-title">🎯 Défis du jour</div>
+        <div id="daily-list"></div>
       </div>
       <label>Ton nom de guerre<input id="name" maxlength="16" autocomplete="off"></label>
       <label>Salle — mets le même nom que tes potes<input id="room" maxlength="20" autocomplete="off"></label>
@@ -115,6 +124,7 @@
           Seigneur : ☄ frappe royale là où tu vises · 📡 radar. Une aide à la visée t'aide au tactile.</p>
         <p><b>Astuce iPhone/Android :</b> « Partager → Sur l'écran d'accueil » pour jouer en plein écran comme une vraie appli.</p>
       </details>
+      <p class="copyright">© 2026 lenouarrr18-cell — <i>Warzon Lord : Duty calls you</i>. Tous droits réservés.<br>Jeu créé et détenu par lenouarrr18-cell. Reproduction ou redistribution interdite sans autorisation. · <a href="licences.txt" target="_blank">Licences tierces</a></p>
     </div>
   </div>
 

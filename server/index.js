@@ -1,4 +1,4 @@
-// Serveur LORDFALL : sert le jeu (fichiers statiques) et gère les parties en WebSocket.
+// Serveur Warzon Lord : Duty calls you : sert le jeu (fichiers statiques) et gère les parties en WebSocket.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,6 +20,7 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.map': 'application/json',
+  '.txt': 'text/plain; charset=utf-8',
 };
 
 const rooms = new Map();
@@ -74,7 +75,7 @@ wss.on('connection', (ws, req) => {
     try { msg = JSON.parse(data); } catch { return; }
     if (!msg || typeof msg !== 'object') return;
     if (!player) {
-      if (msg.t === 'join') player = room.addHuman(ws, msg.name, msg.lvl);
+      if (msg.t === 'join') player = room.addHuman(ws, msg.name, msg.lvl, msg.skin);
       return;
     }
     room.onMessage(player, msg);
@@ -98,5 +99,5 @@ setInterval(() => {
 }, 1000 / TICK_RATE);
 
 server.listen(PORT, () => {
-  console.log(`LORDFALL en ligne sur http://localhost:${PORT}`);
+  console.log(`Warzon Lord en ligne sur http://localhost:${PORT}`);
 });

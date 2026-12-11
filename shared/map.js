@@ -37,7 +37,21 @@ function boxesOverlap2D(a, b, margin) {
   );
 }
 
-export function buildMap(seed) {
+// Cartes en rotation : même forteresse au centre (le trône), terrain et ambiance différents.
+export const MAPS = [
+  { id: 0, name: 'Forteresse du Crépuscule', seed: 1337, theme: 'dusk', buildings: 26, bMin: 5, bRange: 8, bHigh: 8, covers: 70, lowWall: 0.35 },
+  { id: 1, name: 'Citadelle des Neiges', seed: 4242, theme: 'snow', buildings: 38, bMin: 4, bRange: 5, bHigh: 6, covers: 95, lowWall: 0.55 },
+];
+
+const BUILT = new Map();
+// Carte construite (mise en cache) à partir de son numéro.
+export function getMap(id) {
+  const def = MAPS[id] ?? MAPS[0];
+  if (!BUILT.has(def.id)) BUILT.set(def.id, buildMap(def.seed, def));
+  return BUILT.get(def.id);
+}
+
+export function buildMap(seed, def = MAPS[0]) {
   const rnd = mulberry32(seed);
   const boxes = [];
   const H = MAP_HALF;
@@ -84,10 +98,10 @@ export function buildMap(seed) {
 
   // Bâtiments.
   const buildings = [];
-  for (let tries = 0; tries < 400 && buildings.length < 26; tries++) {
-    const w = 5 + Math.floor(rnd() * 8);
-    const d = 5 + Math.floor(rnd() * 8);
-    const h = 4 + Math.floor(rnd() * 8);
+  for (let tries = 0; tries < 500 && buildings.length < def.buildings; tries++) {
+    const w = def.bMin + Math.floor(rnd() * def.bRange);
+    const d = def.bMin + Math.floor(rnd() * def.bRange);
+    const h = 4 + Math.floor(rnd() * def.bHigh);
     const cx = (rnd() * 2 - 1) * (H - 8);
     const cz = (rnd() * 2 - 1) * (H - 8);
     const b = { min: [cx - w / 2, 0, cz - d / 2], max: [cx + w / 2, h, cz + d / 2], kind: 'building', tint: Math.floor(rnd() * 4) };
@@ -100,8 +114,8 @@ export function buildMap(seed) {
 
   // Caisses et murets de couverture.
   const covers = [];
-  for (let tries = 0; tries < 600 && covers.length < 70; tries++) {
-    const lowWall = rnd() < 0.35;
+  for (let tries = 0; tries < 800 && covers.length < def.covers; tries++) {
+    const lowWall = rnd() < def.lowWall;
     const w = lowWall ? 3 + rnd() * 4 : 1 + rnd() * 1.2;
     const d = lowWall ? 0.6 : 1 + rnd() * 1.2;
     const h = lowWall ? 1.2 : 0.9 + rnd() * 1.1;
@@ -127,5 +141,5 @@ export function buildMap(seed) {
     }
   }
 
-  return { seed, boxes, spawns };
+  return { id: def.id, name: def.name, theme: def.theme, seed, boxes, spawns };
 }
