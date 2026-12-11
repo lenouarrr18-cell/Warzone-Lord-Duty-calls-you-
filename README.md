@@ -58,6 +58,14 @@ de Call of Duty et Fortnite, autour d'une mécanique originale : **la Seigneurie
 - **Musique** générée en direct (thème du menu, musique de bataille qui s'intensifie au trône) et **bruits de pas** à gauche/droite pour entendre les ennemis approcher. Réglages de volume au menu.
 - Base de données : PostgreSQL via la variable `DATABASE_URL` (voir [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md)), sinon fichier temporaire.
 
+## Nouveautés v0.6 — « The Final Battle » (Battle Royale)
+
+- **Nouveau mode 🪂 The Final Battle** : 10 combattants (les places vides sont prises par des bots), tout le monde commence avec une simple Guêpe-9.
+- **La zone se resserre** en 5 phases (cercle bleu ; la prochaine zone est en pointillés blancs sur la mini-carte). Hors de la zone, tu perds de la vie, de plus en plus vite.
+- **Butin au sol** : fusil, sniper, trousses de soin (+50 PV) et grenades (4 max). Il suffit de marcher dessus.
+- **Pas de réapparition** : une fois éliminé, tu regardes la fin de la partie (clic ou tap pour changer de joueur). Si tu arrives après le début, tu regardes la partie en cours et tu joues à la suivante.
+- **Le dernier survivant est couronné.** XP : victoire +400, top 3 +150. Deux nouveaux défis du jour : « Gagne une Final Battle » et « Finis 2 fois dans le top 3 ».
+
 ## Droits et licences
 
 Le jeu est la propriété de lenouarrr18-cell (voir [LICENSE](LICENSE)). Il utilise three.js et ws, sous licence MIT ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).

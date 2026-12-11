@@ -273,3 +273,38 @@ export function createGrenade() {
   m.castShadow = true;
   return m;
 }
+
+// Butin du Battle Royale : petit objet flottant et lumineux.
+const LOOT_COLORS = { rifle: '#ffd23f', sniper: '#5ec8ff', med: '#ff4d4d', nade: '#6ee36e' };
+export function createLoot(kind) {
+  const g = new THREE.Group();
+  const glow = new THREE.MeshBasicMaterial({ color: LOOT_COLORS[kind] ?? '#ffffff', transparent: true, opacity: 0.35, depthWrite: false });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.62, 20), glow);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.03;
+  g.add(ring);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 6, 1, true), glow);
+  beam.position.y = 1.3;
+  g.add(beam);
+  const item = new THREE.Group();
+  item.position.y = 0.7;
+  g.add(item);
+  const col = new THREE.MeshStandardMaterial({ color: LOOT_COLORS[kind], emissive: LOOT_COLORS[kind], emissiveIntensity: 0.35, roughness: 0.5 });
+  if (kind === 'rifle' || kind === 'sniper') {
+    item.add(box(0.1, 0.14, kind === 'sniper' ? 1.1 : 0.75, GUN));
+    item.add(box(0.11, 0.05, 0.3, col, 0, 0.1, 0.05));
+    item.add(box(0.08, 0.2, 0.1, GUN2, 0, -0.14, 0.1));
+  } else if (kind === 'med') {
+    item.add(box(0.42, 0.3, 0.3, new THREE.MeshStandardMaterial({ color: '#f4f4f4', roughness: 0.6 })));
+    item.add(box(0.26, 0.08, 0.32, col));
+    item.add(box(0.08, 0.26, 0.32, col));
+  } else {
+    for (const dx of [-0.13, 0.13]) {
+      const n = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), col);
+      n.position.x = dx;
+      item.add(n);
+    }
+  }
+  g.userData = { item, kind, mats: [glow, col] };
+  return g;
+}

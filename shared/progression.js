@@ -1,7 +1,7 @@
 // Progression partagée client/serveur : XP, niveaux, titres et défis du jour.
 import { mulberry32 } from './rng.js';
 
-export const XP = { kill: 100, head: 25, regicide: 200, crown: 150, win: 400, round: 100 };
+export const XP = { kill: 100, head: 25, regicide: 200, crown: 150, win: 400, round: 100, top3: 150 };
 const TITLES = [[1, 'Recrue'], [3, 'Soldat'], [6, 'Sergent'], [10, 'Chevalier'], [15, 'Baron'], [20, 'Vicomte'], [26, 'Comte'], [33, 'Marquis'], [40, 'Duc'], [50, 'Roi']];
 
 export const xpForLevel = (l) => 300 + 120 * l; // XP pour passer du niveau l au niveau l+1
@@ -33,6 +33,8 @@ export const POOL = [
   { ev: 'smg', n: 6, text: 'Fais 6 éliminations au PM', xp: 350 },
   { ev: 'round', n: 2, text: 'Joue 2 manches jusqu\'au bout', xp: 300 },
   { ev: 'win', n: 1, text: 'Gagne une manche', xp: 500 },
+  { ev: 'brwin', n: 1, text: 'Gagne une Final Battle (Battle Royale)', xp: 600 },
+  { ev: 'top3', n: 2, text: 'Finis 2 fois dans le top 3 d\'une Final Battle', xp: 400 },
 ];
 
 export function today() {

@@ -29,7 +29,7 @@ export class Hud {
   }
 
   update(dt, s) {
-    const { me, game, roster, myId, winTribute, weapon, ping, teamMode, myTeam, teamNames } = s;
+    const { me, game, roster, myId, winTribute, weapon, ping, teamMode, myTeam, teamNames, br } = s;
     // Trône
     const lord = game.l ? roster.get(game.l) : null;
     const capper = game.c ? roster.get(game.c) : null;
@@ -49,6 +49,12 @@ export class Hud {
       else label = `${who(capper)} PREND LE TRÔNE… ${pct}%`;
     } else if (lord) label = `👑 SEIGNEUR : ${who(lord)}`;
     else label = 'LE TRÔNE EST LIBRE — VA AU CENTRE DE LA FORTERESSE';
+    if (br) {
+      // Battle Royale : survivants et zone à la place du trône.
+      const [alive, , , , , , , shrinking, secs, phase] = br;
+      const zoneTxt = shrinking ? `⚠ LA ZONE SE RESSERRE (${secs} s)` : phase === 0 ? `ZONE DANS ${secs} s` : `PROCHAINE ZONE DANS ${secs} s`;
+      label = game.ph === 'end' ? 'FIN DE LA FINAL BATTLE' : `🪂 ${alive} EN VIE · ${zoneTxt}`;
+    }
 
     // Score des équipes
     this.set('teamMode', teamMode, (v) => this.el.teamScore.classList.toggle('hidden', !v));
@@ -64,7 +70,8 @@ export class Hud {
       });
     }
     this.set('throne', label, (v) => { this.el.throneLabel.textContent = v; });
-    this.set('cp', Math.round(game.cp * 200), () => { this.el.throneFill.style.width = `${game.cp * 100}%`; });
+    const cpShown = br ? 0 : game.cp;
+    this.set('cp', Math.round(cpShown * 200), () => { this.el.throneFill.style.width = `${cpShown * 100}%`; });
     this.set('cpColor', game.ct ? '#ff7a1a' : capper?.color ?? '#ffffff', (v) => { this.el.throneFill.style.background = v; });
     this.set('lordGlow', game.l === myId && game.ph === 'play', (v) => { this.el.lordGlow.classList.toggle('on', v); });
 
@@ -72,9 +79,9 @@ export class Hud {
     const sorted = [...roster.values()].sort((a, b) => b.tribute - a.tribute);
     const top = sorted.slice(0, 5);
     if (!top.some((p) => p.id === myId)) { const mine = roster.get(myId); if (mine) top.push(mine); }
-    const lbKey = top.map((p) => `${p.id}:${p.tribute}:${p.id === game.l}:${p.level}`).join('|') + teamMode;
+    const lbKey = top.map((p) => `${p.id}:${p.tribute}:${p.id === game.l}:${p.level}`).join('|') + teamMode + !!br;
     this.set('lb', lbKey, () => {
-      this.el.leaderboard.innerHTML = `<div class="lb-title">${teamMode ? `TRIBUT D'ÉQUIPE · ${winTribute} pour gagner` : `TRIBUT · ${winTribute} pour gagner`}</div>` + top.map((p) => `
+      this.el.leaderboard.innerHTML = `<div class="lb-title">${br ? 'ÉLIMINATIONS · le dernier debout gagne' : teamMode ? `TRIBUT D'ÉQUIPE · ${winTribute} pour gagner` : `TRIBUT · ${winTribute} pour gagner`}</div>` + top.map((p) => `
         <div class="lb-row${p.id === myId ? ' me' : ''}">
           <span class="dot" style="background:${p.color}"></span>
           <span class="lb-name">${p.id === game.l ? '👑 ' : ''}${p.bot ? '' : `<em>${p.level}</em> `}${esc(p.name)}${p.acc ? ' <span class="acc-tag">✓</span>' : ''}${p.bot ? ' <i>bot</i>' : ''}</span>

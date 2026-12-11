@@ -68,6 +68,35 @@ export class Minimap {
       g.stroke();
     }
     const dot = Math.max(3, size / 36);
+    // Battle Royale : butin proche, zone actuelle (bleue) et prochaine zone (blanche).
+    if (s.zone) {
+      g.fillStyle = '#ffd23f';
+      for (const l of s.loot ?? []) {
+        const [x, z] = this.toPx(l.x, l.z);
+        g.fillRect(x - dot * 0.35, z - dot * 0.35, dot * 0.7, dot * 0.7);
+      }
+      const z = s.zone;
+      g.save();
+      g.beginPath();
+      g.rect(0, 0, size, size);
+      const [zx, zz] = this.toPx(z.x, z.z);
+      g.arc(zx, zz, Math.max(0, z.r) * this.k, 0, Math.PI * 2, true);
+      g.fillStyle = 'rgba(40,110,255,0.32)';
+      g.fill('evenodd');
+      g.restore();
+      g.lineWidth = Math.max(1.5, size / 80);
+      g.strokeStyle = '#3fa9ff';
+      g.beginPath();
+      g.arc(zx, zz, Math.max(0, z.r) * this.k, 0, Math.PI * 2);
+      g.stroke();
+      const [tx, tz] = this.toPx(z.tx, z.tz);
+      g.setLineDash([dot * 0.6, dot * 0.5]);
+      g.strokeStyle = '#ffffff';
+      g.beginPath();
+      g.arc(tx, tz, Math.max(0.5, z.tr) * this.k, 0, Math.PI * 2);
+      g.stroke();
+      g.setLineDash([]);
+    }
     // Repères 📍 des coéquipiers
     for (const mk of s.marks ?? []) {
       const [x, z] = this.toPx(mk.x, mk.z);

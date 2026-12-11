@@ -34,7 +34,7 @@ export const BOT_DAMAGE_MULT = 0.5;
 export const BOT_MAX_RANGE = 65;
 
 // Modes de jeu
-export const MODES = ['coop', 'teams', 'ffa'];
+export const MODES = ['coop', 'teams', 'ffa', 'br'];
 export const TEAM_NAMES = ['Or', 'Sang'];
 export const TEAM_COLORS = ['#f5c542', '#e74c3c'];
 export const WIN_TRIBUTE_TEAM = 300;
@@ -75,3 +75,20 @@ export const SKINS = [
   { name: 'Armure royale', icon: '👑', lvl: 30 },
 ];
 export const SKIN_COUNT = SKINS.length;
+
+// v0.6 — Battle Royale « The Final Battle »
+export const BR_FILL = 10;              // combattants minimum (complété par des bots)
+export const BR_JOIN_WINDOW = 15;       // s après le début d'une manche pendant lesquelles on peut encore entrer
+export const BR_START_RADIUS = 100;     // la zone couvre toute la carte au départ
+// Phases de la zone : attente (s), durée du rétrécissement (s), rayon visé (m), dégâts/s hors zone.
+export const BR_PHASES = [
+  { wait: 25, shrink: 20, r: 56, dps: 3 },
+  { wait: 15, shrink: 15, r: 32, dps: 6 },
+  { wait: 12, shrink: 12, r: 16, dps: 10 },
+  { wait: 8, shrink: 10, r: 7, dps: 15 },
+  { wait: 6, shrink: 12, r: 0, dps: 25 },
+];
+export const LOOT_COUNT = 48;
+export const LOOT_KINDS = ['rifle', 'sniper', 'med', 'nade'];
+export const MED_HEAL = 50;
+export const NADE_MAX = 4;

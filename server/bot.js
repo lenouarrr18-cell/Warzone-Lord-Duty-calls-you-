@@ -38,6 +38,7 @@ export class BotBrain {
     this.jumpNext = false;
     this.weapon = Math.random() < 0.65 ? 'rifle' : 'smg';
     this.nextPower = 0;
+    this.lootId = null;
   }
 
   onHurt(attackerId) {
@@ -47,11 +48,17 @@ export class BotBrain {
     }
   }
 
+  // En Battle Royale, les bots voient moins loin et passent le début de manche à s'équiper.
+  range(room) {
+    if (!room.br) return C.BOT_MAX_RANGE;
+    return performance.now() - room.br.startedAt < 40000 ? 18 : 32;
+  }
+
   canSee(room, b, q) {
     const ex = b.x, ey = b.y + C.EYE_HEIGHT, ez = b.z;
     const dx = q.x - ex, dy = q.y + 1.3 - ey, dz = q.z - ez;
     const dist = Math.hypot(dx, dy, dz);
-    if (dist > C.BOT_MAX_RANGE) return false;
+    if (dist > this.range(room)) return false;
     const d = [dx / dist, dy / dist, dz / dist];
     return raycastBoxes([ex, ey, ez], d, room.map.boxes, dist) >= dist - 0.3;
   }
@@ -62,7 +69,9 @@ export class BotBrain {
     for (const q of room.players.values()) {
       if (!q.alive || t < q.protectUntil || !room.isEnemy(b, q)) continue;
       const dist = Math.hypot(q.x - b.x, q.z - b.z);
-      if (dist > C.BOT_MAX_RANGE) continue;
+      if (dist > this.range(room) && q.id !== this.target) continue;
+      // Début de Battle Royale : on s'équipe, on ne riposte que si on est attaqué ou surpris de très près.
+      if (room.br && t - room.br.startedAt < 40000 && q.id !== this.target && dist > 5) continue;
       const yawTo = Math.atan2(-(q.x - b.x), -(q.z - b.z));
       const inFov = Math.abs(angleDiff(b.yaw, yawTo)) < 1.1 || dist < 12 || q.id === this.target;
       if (!inFov || !this.canSee(room, b, q)) continue;
@@ -75,12 +84,57 @@ export class BotBrain {
     }
     this.target = newTarget;
 
-    if (!this.waypoint || Math.hypot(this.waypoint.x - b.x, this.waypoint.z - b.z) < 2.5) {
-      this.pickWaypoint(room, b);
+    const reached = this.waypoint && Math.hypot(this.waypoint.x - b.x, this.waypoint.z - b.z) < (this.lootId ? 0.8 : 2.5);
+    let stale = false;
+    if (room.br && this.waypoint) {
+      const z = room.br.safeCircle();
+      // Waypoint hors de la prochaine zone, ou butin déjà ramassé : on change de plan.
+      stale = Math.hypot(this.waypoint.x - z.x, this.waypoint.z - z.z) > z.r + 1 || (this.lootId && !room.br.loot.has(this.lootId));
     }
+    if (!this.waypoint || reached || stale) this.pickWaypoint(room, b);
+  }
+
+  // Battle Royale : rester dans la zone et ramasser du butin.
+  pickBrWaypoint(room, b) {
+    const br = room.br;
+    const z = br.safeCircle();
+    const cur = br.zone;
+    this.lootId = null;
+    const distSafe = Math.hypot(b.x - z.x, b.z - z.z);
+    const urgent = br.outside(b, cur) || (br.stage === 'shrink' && distSafe > z.r * 0.9) || distSafe > z.r + 4;
+    if (!urgent) {
+      let best = null;
+      let bd = 28;
+      for (const l of br.loot.values()) {
+        const useful = (l.k === 'med' && b.hp < 90) || (l.k === 'nade' && b.nades < C.NADE_MAX) || ((l.k === 'rifle' || l.k === 'sniper') && !b.owned.includes(l.k));
+        if (!useful || Math.hypot(l.x - z.x, l.z - z.z) > z.r) continue;
+        const d = Math.hypot(l.x - b.x, l.z - b.z);
+        if (d < bd) { bd = d; best = l; }
+      }
+      if (best) { this.waypoint = { x: best.x, z: best.z }; this.lootId = best.id; return; }
+      // Pas d'urgence : on fouille les environs au lieu de foncer au centre.
+      for (let i = 0; i < 15; i++) {
+        const x = b.x + (Math.random() * 2 - 1) * 16;
+        const zz = b.z + (Math.random() * 2 - 1) * 16;
+        if (Math.hypot(x - z.x, zz - z.z) > z.r * 0.9 || Math.abs(x) > MAP_HALF - 3 || Math.abs(zz) > MAP_HALF - 3) continue;
+        if (!collidesAny(room.map.boxes, x, 0.01, zz)) { this.waypoint = { x, z: zz }; return; }
+      }
+    }
+    for (let i = 0; i < 20; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.random()) * Math.max(1, z.r * 0.7);
+      const x = z.x + Math.cos(a) * r;
+      const zz = z.z + Math.sin(a) * r;
+      if (Math.abs(x) < MAP_HALF - 3 && Math.abs(zz) < MAP_HALF - 3 && !collidesAny(room.map.boxes, x, 0.01, zz)) {
+        this.waypoint = { x, z: zz };
+        return;
+      }
+    }
+    this.waypoint = { x: z.x, z: z.z };
   }
 
   pickWaypoint(room, b) {
+    if (room.br) { this.pickBrWaypoint(room, b); return; }
     const lord = room.lordId ? room.players.get(room.lordId) : null;
     const allied = lord && room.teamMode && lord.team === b.team;
     const toThrone = room.lordId === b.id ? 0.95 : lord ? (allied ? 0.45 : 0.6) : 0.45;
@@ -130,7 +184,8 @@ export class BotBrain {
     const fx = -Math.sin(b.yaw), fz = -Math.cos(b.yaw);
     const rx = Math.cos(b.yaw), rz = -Math.sin(b.yaw);
 
-    if (target && target.alive) {
+    const fleeing = room.br && room.br.outside(b) && target && Math.hypot(target.x - b.x, target.z - b.z) > 15;
+    if (target && target.alive && !fleeing) {
       const ex = b.x, ey = b.y + C.EYE_HEIGHT, ez = b.z;
       const dx = target.x - ex, dy = target.y + 1.15 - ey, dz = target.z - ez;
       const flat = Math.hypot(dx, dz);
@@ -154,7 +209,10 @@ export class BotBrain {
         // Précision qui se dégrade nettement avec la distance (équitable pour les joueurs mobiles).
         const spread = 0.05 - this.skill * 0.03 + dist * 0.0009;
         const d = dirFromAngles(b.yaw + gauss() * spread, b.pitch + gauss() * spread);
-        b.weapon = this.weapon;
+        if (room.br) {
+          // Meilleure arme possédée selon la distance.
+          b.weapon = dist > 40 && b.owned.includes('sniper') ? 'sniper' : b.owned.includes('rifle') ? 'rifle' : b.owned.includes('sniper') && dist > 20 ? 'sniper' : 'smg';
+        } else b.weapon = this.weapon;
         room.tryFire(b, [ex, ey, ez], d, null);
         // Grenade de temps en temps à moyenne distance.
         if (flat > 8 && flat < 18 && b.nades > 0 && Math.random() < 0.015) {

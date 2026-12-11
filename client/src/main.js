@@ -7,7 +7,7 @@ import { stepPhysics, raycastBoxes, rayGround, rayPlayer } from '../../shared/ph
 import { Net } from './net.js';
 import { Input } from './input.js';
 import { buildWorld } from './world.js';
-import { createSoldier, createViewModel, makeCrown, createGrenade } from './models.js';
+import { createSoldier, createViewModel, makeCrown, createGrenade, createLoot } from './models.js';
 import { Minimap } from './minimap.js';
 import { Hud, esc } from './hud.js';
 import { Sfx } from './audio.js';
@@ -72,7 +72,36 @@ const RADAR_GEO = new THREE.OctahedronGeometry(0.28);
 const MARK_MAT = new THREE.MeshBasicMaterial({ color: '#3fd0ff', depthTest: false, transparent: true, opacity: 0.85 });
 const MARK_GEO = new THREE.ConeGeometry(0.35, 0.9, 4);
 MARK_GEO.rotateX(Math.PI);
-const MODE_LABEL = { coop: '🤝 Potes contre bots', teams: '⚔️ Équipes', ffa: '👑 Chacun pour soi' };
+const MODE_LABEL = { coop: '🤝 Potes contre bots', teams: '⚔️ Équipes', ffa: '👑 Chacun pour soi', br: '🪂 The Final Battle' };
+const WEAPON_NAMES = { rifle: 'Fusil AR-7', smg: 'PM Guêpe-9', sniper: 'Sniper' };
+
+// ---------- Battle Royale : zone, butin, spectateur ----------
+const zoneMat = new THREE.MeshBasicMaterial({ color: '#3fa9ff', transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false, fog: false });
+const zoneWall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 70, 96, 1, true), zoneMat);
+zoneWall.position.y = 30;
+zoneWall.renderOrder = 5;
+zoneWall.visible = false;
+scene.add(zoneWall);
+const nextRing = new THREE.Mesh(new THREE.RingGeometry(0.985, 1, 128), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
+nextRing.rotation.x = -Math.PI / 2;
+nextRing.position.y = 0.08;
+nextRing.visible = false;
+scene.add(nextRing);
+const lootMeshes = new Map();
+let spectating = false;
+let specTarget = null;
+let myPlace = 0;
+function setLoot(list) {
+  for (const m of lootMeshes.values()) scene.remove(m);
+  lootMeshes.clear();
+  for (const [id, k, x, y, z] of list ?? []) {
+    const m = createLoot(k);
+    m.position.set(x, y, z);
+    m.userData.phase = Math.random() * 6;
+    scene.add(m);
+    lootMeshes.set(id, m);
+  }
+}
 
 // ---------- État ----------
 const settings = {
@@ -97,7 +126,7 @@ const me = {
   x: 0, y: 0, z: 0, vy: 0, onGround: true, yaw: 0, pitch: 0,
   alive: false, hp: 100, weapon: 'rifle', ammo: {}, reloadUntil: 0, lastShot: 0,
   aiming: false, speed: 0,
-  nades: C.NADE_COUNT, lastNade: 0, strikeReady: 0, radarReady: 0, radarUntil: 0,
+  nades: C.NADE_COUNT, lastNade: 0, strikeReady: 0, radarReady: 0, radarUntil: 0, owned: ['rifle', 'smg', 'sniper'],
 };
 for (const k of WEAPON_ORDER) me.ammo[k] = WEAPONS[k].mag;
 const remotes = new Map();
@@ -114,7 +143,8 @@ let mapAcc = 0;
 
 const nameOf = (id) => roster.get(id)?.name ?? '???';
 const colorOf = (id) => roster.get(id)?.color ?? '#ffffff';
-const teamMode = () => mode !== 'ffa';
+const teamMode = () => mode === 'coop' || mode === 'teams';
+const isBR = () => mode === 'br';
 const isAlly = (id) => teamMode() && roster.get(id)?.team === myTeam;
 const feedName = (id) => `<b style="color:${colorOf(id)}">${esc(nameOf(id))}</b>`;
 
@@ -422,6 +452,9 @@ function leaveGame(reason) {
   playing = false;
   sfx.music?.play('menu');
   sfx.music?.setIntensity(0);
+  setLoot([]);
+  spectating = false;
+  game = { l: null, c: null, cp: 0, ct: 0, ph: 'play' };
   refreshAccount();
   input.enabled = false;
   net = null;
@@ -475,6 +508,8 @@ function handlers(name) {
       myId = m.id;
       winTribute = m.win;
       mode = m.mode;
+      if (mode === 'br') winTribute = 10;
+      setLoot(m.loot);
       myTeam = m.team;
       roundXp = 0;
       loadMap(m.map ?? 0);
@@ -482,15 +517,51 @@ function handlers(name) {
       if (mode !== chosenMode()) hud.feed(`Cette salle est en mode ${MODE_LABEL[mode]}`);
       if (mode === 'coop') hud.banner('🤝 TOI ET TES POTES CONTRE L\'ARMÉE DES BOTS', 'small');
       else if (mode === 'teams') hud.banner(`⚔️ TU ES DANS L'ÉQUIPE ${C.TEAM_NAMES[myTeam].toUpperCase()}`, 'small');
+      else if (mode === 'br') hud.banner('🪂 THE FINAL BATTLE — RAMASSE DES ARMES, RESTE DANS LA ZONE, SOIS LE DERNIER DEBOUT', 'small');
     },
     spawn(m) {
       me.x = m.x; me.y = m.y; me.z = m.z; me.vy = 0; me.yaw = m.yaw; me.pitch = 0;
       me.alive = true; me.hp = C.MAX_HP; me.reloadUntil = 0;
       for (const k of WEAPON_ORDER) me.ammo[k] = WEAPONS[k].mag;
-      me.nades = C.NADE_COUNT;
+      me.nades = m.nades ?? C.NADE_COUNT;
+      me.owned = m.own ?? [...WEAPON_ORDER];
+      if (m.w) { me.weapon = m.w; view.setWeapon(m.w); }
       deathCam = 0;
       killerId = null;
+      spectating = false;
+      specTarget = null;
+      myPlace = 0;
       hud.hideDeath();
+    },
+    spectate() {
+      me.alive = false;
+      spectating = true;
+      hud.showDeath('🪂 FINAL BATTLE EN COURS', 'Tu entres dans la prochaine manche · en attendant, tu regardes (clic / tap pour changer de joueur)');
+    },
+    pick(m) {
+      const mesh = lootMeshes.get(m.id);
+      if (mesh) { scene.remove(mesh); lootMeshes.delete(m.id); }
+    },
+    got(m) {
+      me.owned = m.own;
+      me.nades = m.nades;
+      me.hp = m.hp;
+      if (m.w !== me.weapon) { me.weapon = m.w; me.reloadUntil = 0; view.setWeapon(m.w); }
+      const txt = { rifle: '🔫 Fusil AR-7 ramassé', sniper: '🎯 Sniper ramassé', med: '❤️ +50 PV', nade: '💣 +2 grenades' }[m.k];
+      hud.xp(txt);
+      sfx.tone(m.k === 'med' ? 660 : 520, 0.08, 'triangle', 0.15);
+      sfx.tone(m.k === 'med' ? 990 : 780, 0.12, 'triangle', 0.15, 0.07);
+    },
+    zone(m) {
+      if (m.s === 'shrink') { hud.banner('⚠ LA ZONE SE RESSERRE !', 'red'); sfx.siren(); }
+      else hud.feed('🗺️ Nouvelle zone affichée sur la minicarte');
+    },
+    placed(m) {
+      myPlace = m.place;
+      if (m.place <= 3) { gainXp(XP.top3, 'Top 3'); track('top3'); }
+      setTimeout(() => {
+        if (!me.alive && game.ph === 'play') hud.showDeath(`Éliminé · #${m.place} sur ${m.total}`, 'Tu regardes la fin de la Final Battle (clic / tap pour changer de joueur)');
+      }, 2500);
     },
     correct(m) { me.x = m.x; me.y = m.y; me.z = m.z; me.vy = 0; },
     snap(m) {
@@ -608,11 +679,13 @@ function handlers(name) {
     kill(m) {
       const how = m.c === 'nade' ? ' 💣 ' : m.c === 'strike' ? ' ☄ ' : m.head ? ' 🎯 ' : ' ☠ ';
       const icon = m.reg ? ` 👑${how.trim()} ` : m.k === m.v ? ' 💀 ' : how;
-      hud.feed(`${feedName(m.k)}${icon}${feedName(m.v)}`);
+      if (m.c === 'zone') hud.feed(`${feedName(m.v)} 🌀 <span class="say">avalé par la zone</span>`);
+      else hud.feed(`${feedName(m.k)}${icon}${feedName(m.v)}`);
       if (m.v === myId) {
         me.alive = false;
-        killerId = m.k;
-        hud.showDeath(m.k === m.v ? 'Tu t\'es fait sauter tout seul 💀' : `Éliminé par ${nameOf(m.k)}`, m.reg ? 'Ton règne est terminé… Réapparition dans 3 s' : 'Réapparition dans 3 s');
+        killerId = m.k === m.v ? null : m.k;
+        const sub = isBR() ? 'Pas de réapparition dans la Final Battle…' : m.reg ? 'Ton règne est terminé… Réapparition dans 3 s' : 'Réapparition dans 3 s';
+        hud.showDeath(m.c === 'zone' ? 'La zone t\'a eu 🌀' : m.k === m.v ? 'Tu t\'es fait sauter tout seul 💀' : `Éliminé par ${nameOf(m.k)}`, sub);
         input.resetAim();
       }
       if (m.k === myId && m.v !== myId) {
@@ -628,7 +701,7 @@ function handlers(name) {
         if (m.head) gainXp(XP.head, 'Tir à la tête');
         if (m.reg) gainXp(XP.regicide, 'Régicide');
         if (m.reg) hud.banner(`👑 RÉGICIDE ! +${C.REGICIDE_BONUS + C.KILL_TRIBUTE} tribut`, 'gold');
-        else hud.banner(`${m.head ? 'TIR À LA TÊTE · ' : ''}${nameOf(m.v)} éliminé · +${C.KILL_TRIBUTE}`, 'small');
+        else hud.banner(`${m.head ? 'TIR À LA TÊTE · ' : ''}${nameOf(m.v)} éliminé${isBR() ? '' : ` · +${C.KILL_TRIBUTE}`}`, 'small');
       } else if (m.reg) {
         hud.banner(`⚔ ${nameOf(m.v)} a été détrôné par ${nameOf(m.k)} !`, 'small');
       }
@@ -656,11 +729,13 @@ function handlers(name) {
       const won = teamMode() ? m.team === myTeam : m.id === myId;
       if (won && !account) profile.wins++;
       if (won) { gainXp(XP.win, 'Victoire'); track('win'); }
+      if (won && m.br) { track('brwin'); gainXp(XP.top3, 'Top 3'); track('top3'); }
       gainXp(XP.round, 'Manche jouée');
       track('round');
       let title;
       if (mode === 'coop') title = won ? '🏆 VICTOIRE ! LES BOTS SONT ÉCRASÉS' : '💀 DÉFAITE… LES BOTS GARDENT LE TRÔNE';
       else if (mode === 'teams') title = won ? `🏆 VICTOIRE DE L'ÉQUIPE ${C.TEAM_NAMES[m.team].toUpperCase()} !` : `💀 DÉFAITE — L'ÉQUIPE ${C.TEAM_NAMES[m.team].toUpperCase()} GAGNE`;
+      else if (m.br) title = won ? '👑 TOP 1 ! TU REMPORTES THE FINAL BATTLE' : m.id ? `👑 ${m.name} REMPORTE THE FINAL BATTLE${myPlace ? ` · tu finis #${myPlace}` : ''}` : '💀 PERSONNE N\'A SURVÉCU';
       else title = won ? '🏆 VICTOIRE ! LA COURONNE EST À TOI' : `🏆 ${m.name} REMPORTE LA COURONNE`;
       hud.banner(title, won ? 'gold big' : 'red big');
       hud.showDeath(title, `Nouvelle manche dans ${C.ROUND_END_DELAY} s`);
@@ -676,7 +751,8 @@ function handlers(name) {
       hud.feed(`🗺️ Carte : <b>${esc(map.name)}</b>`);
       hud.hideDeath();
       strikes = [];
-      hud.banner('NOUVELLE MANCHE — PRENEZ LE TRÔNE !', 'small');
+      if (isBR()) setLoot(m.loot);
+      hud.banner(isBR() ? '🪂 NOUVELLE FINAL BATTLE — ÉQUIPE-TOI VITE !' : 'NOUVELLE MANCHE — PRENEZ LE TRÔNE !', 'small');
     },
     feed(m) { hud.feed(esc(m.msg)); },
     say(m) {
@@ -854,7 +930,7 @@ function assistTarget() {
 }
 
 function setWeapon(id) {
-  if (me.weapon === id) return;
+  if (me.weapon === id || !me.owned.includes(id)) return;
   me.weapon = id;
   me.reloadUntil = 0;
   view.setWeapon(id);
@@ -951,6 +1027,47 @@ function updateRemotes(dt) {
   }
 }
 
+// Zone de la Final Battle : mur bleu, prochain cercle au sol, alerte hors zone, butin animé.
+function updateZone(dt) {
+  const br = game.br;
+  zoneWall.visible = !!br && playing;
+  nextRing.visible = !!br && playing && !br[7];
+  const warn = $('zone-warn');
+  if (!br || !playing) { warn.classList.add('hidden'); return; }
+  const [, x, z, r, tx, tz, tr] = br;
+  zoneWall.position.x = x; zoneWall.position.z = z;
+  zoneWall.scale.set(Math.max(0.1, r), 1, Math.max(0.1, r));
+  zoneMat.opacity = 0.16 + Math.sin(performance.now() / 300) * 0.04;
+  nextRing.position.x = tx; nextRing.position.z = tz;
+  nextRing.scale.setScalar(Math.max(0.5, tr));
+  const out = me.alive && Math.hypot(me.x - x, me.z - z) > r;
+  warn.classList.toggle('hidden', !out);
+  const tNow = performance.now() / 1000;
+  for (const m of lootMeshes.values()) {
+    m.userData.item.rotation.y += dt * 1.8;
+    m.userData.item.position.y = 0.7 + Math.sin(tNow * 2 + m.userData.phase) * 0.12;
+  }
+}
+
+// Spectateur : suit un survivant (clic / tap pour changer). Renvoie false s'il n'y a personne à suivre.
+function spectate(inp, dt) {
+  const alive = [...remotes.entries()].filter(([, r]) => r.alive);
+  if (!alive.length) return false;
+  if (inp.firePressed || specTarget == null || !remotes.get(specTarget)?.alive) {
+    const ids = alive.map(([id]) => id);
+    const pref = specTarget == null && killerId != null && ids.includes(killerId) ? killerId : null;
+    const i = ids.indexOf(specTarget);
+    specTarget = pref ?? ids[(i + 1) % ids.length];
+    hud.feed(`👁 Tu regardes ${feedName(specTarget)}`);
+  }
+  const r = remotes.get(specTarget);
+  const yaw = r.model.group.rotation.y;
+  tmpV.set(r.pos.x + Math.sin(yaw) * 4.2, r.pos.y + 2.6, r.pos.z + Math.cos(yaw) * 4.2);
+  camera.position.lerp(tmpV, Math.min(1, dt * 6));
+  camera.lookAt(r.pos.x, r.pos.y + 1.4, r.pos.z);
+  return true;
+}
+
 // ---------- Boucle principale ----------
 let last = performance.now();
 let fpsAcc = 0;
@@ -1005,7 +1122,10 @@ function update(dt) {
 
     // Armes
     if (inp.weapon >= 0 && inp.weapon < WEAPON_ORDER.length) setWeapon(WEAPON_ORDER[inp.weapon]);
-    if (inp.swap) setWeapon(WEAPON_ORDER[(WEAPON_ORDER.indexOf(me.weapon) + 1) % WEAPON_ORDER.length]);
+    if (inp.swap) {
+      const own = WEAPON_ORDER.filter((w) => me.owned.includes(w));
+      setWeapon(own[(own.indexOf(me.weapon) + 1) % own.length]);
+    }
     if (inp.reload) startReload();
     if (inp.nade) throwNade();
     if (inp.strike) useStrike();
@@ -1029,6 +1149,8 @@ function update(dt) {
   if (me.alive || !playing) {
     camera.position.set(me.x, me.y + C.EYE_HEIGHT, me.z);
     camera.rotation.set(me.pitch, me.yaw, 0);
+  } else if (isBR() && (spectating || deathCam >= 1) && spectate(inp, dt)) {
+    // Spectateur (Battle Royale) : caméra derrière un survivant.
   } else {
     // Caméra de mort : on prend de la hauteur et on regarde son tueur.
     deathCam = Math.min(1, deathCam + dt * 0.8);
@@ -1067,7 +1189,11 @@ function update(dt) {
 
   updateRemotes(dt);
   world.update(dt, game, colorOf, camera);
-  if (playing) sfx.music?.setIntensity(Math.max(game.ct ? 1 : 0, isLord() ? 0.8 : 0, game.cp * 0.7, me.alive && me.hp < 35 ? 0.6 : 0));
+  updateZone(dt);
+  if (playing) {
+    const brHeat = game.br ? Math.max(game.br[7] ? 0.7 : 0, game.br[0] <= 3 ? 1 : 0, game.br[3] < 20 ? 0.8 : 0) : 0;
+    sfx.music?.setIntensity(Math.max(brHeat, game.ct ? 1 : 0, isLord() ? 0.8 : 0, game.cp * 0.7, me.alive && me.hp < 35 ? 0.6 : 0));
+  }
   fx.update(dt);
   if (playing) {
     hud.update(dt, {
@@ -1075,7 +1201,7 @@ function update(dt) {
       reloading: !!me.reloadUntil, scoped, spread: currentSpread(),
       showScore: inp.score, ping: Math.round(net?.rtt ?? 0),
       nades: me.nades, lord: isLord(),
-      teamMode: teamMode(), myTeam, teamNames: C.TEAM_NAMES,
+      teamMode: teamMode(), myTeam, teamNames: C.TEAM_NAMES, br: game.br,
       strikeIn: Math.max(0, Math.ceil((me.strikeReady - now) / 1000)),
       radarIn: Math.max(0, Math.ceil((me.radarReady - now) / 1000)),
     });
@@ -1094,6 +1220,8 @@ function update(dt) {
       }
       minimap.draw({
         me, game, enemies, allies, strikes, marks,
+        zone: game.br ? { x: game.br[1], z: game.br[2], r: game.br[3], tx: game.br[4], tz: game.br[5], tr: game.br[6] } : null,
+        loot: game.br ? [...lootMeshes.values()].filter((l) => Math.hypot(l.position.x - me.x, l.position.z - me.z) < 35).map((l) => ({ x: l.position.x, z: l.position.z })) : null,
         capColor: game.c ? colorOf(game.c) : null,
         meColor: colorOf(myId),
       });
@@ -1129,5 +1257,5 @@ const menuCam = () => {
 };
 menuCam();
 resize();
-if (params.has('debug')) window.__lf = { loadMap, profile, roster, me, remotes, camera, scene, createSoldier, makeCrown, fx, hud, hold: false, fakeLord: false };
+if (params.has('debug')) window.__lf = { lootMeshes, get game() { return game; }, loadMap, profile, roster, me, remotes, camera, scene, createSoldier, makeCrown, fx, hud, hold: false, fakeLord: false };
 requestAnimationFrame(frame);
