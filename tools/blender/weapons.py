@@ -6,7 +6,7 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import reset_scene, out_path, mat, box, cyl, join, export_glb  # noqa: E402
+from common import reset_scene, out_path, mat, box, cyl, cyl_between, join, export_glb  # noqa: E402
 
 reset_scene()
 
@@ -130,12 +130,16 @@ def rocket():
 
 
 def hands(name, r, l):
-    """Gants (et bout de manche teinté) pour la vue à la première personne."""
+    """Gants + avant-bras (manche teintée) qui partent vers le bas de l'écran, comme dans un vrai FPS."""
+    rx, ry, rz = r
     o = [box('gR', GEAR, (0.075, 0.1, 0.07), r, bevel=0.022),
-         cyl('sR', TEAM, 0.045, 0.045, 0.16, (r[0] + 0.02, r[1] - 0.12, r[2] - 0.03), rot=(78, 0, 8), seg=10)]
+         cyl_between('cuffR', GEAR, 0.036, 0.04, (rx, ry - 0.04, rz - 0.02), (rx + 0.02, ry - 0.09, rz - 0.06), seg=10),
+         cyl_between('sR', TEAM, 0.038, 0.05, (rx + 0.02, ry - 0.08, rz - 0.05), (rx + 0.13, ry - 0.36, rz - 0.3), seg=10)]
     if l:
+        lx, ly, lz = l
         o += [box('gL', GEAR, (0.075, 0.1, 0.07), l, bevel=0.022),
-              cyl('sL', TEAM, 0.045, 0.045, 0.2, (l[0] - 0.04, l[1] - 0.14, l[2] - 0.04), rot=(70, 0, -25), seg=10)]
+              cyl_between('cuffL', GEAR, 0.036, 0.04, (lx, ly - 0.04, lz - 0.02), (lx - 0.03, ly - 0.09, lz - 0.06), seg=10),
+              cyl_between('sL', TEAM, 0.038, 0.05, (lx - 0.03, ly - 0.08, lz - 0.05), (lx - 0.22, ly - 0.42, lz - 0.28), seg=10)]
     return join(o, f'hands_{name}')
 
 

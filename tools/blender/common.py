@@ -76,6 +76,17 @@ def cyl(name, material, r1, r2, depth, loc=(0, 0, 0), rot=(0, 0, 0), seg=10, smo
     return _finish(bm, name, material, loc, rot, scale, smooth, 0)
 
 
+def cyl_between(name, material, r1, r2, p0, p1, seg=10):
+    """Cylindre (cône tronqué) allant du point p0 (rayon r1) au point p1 (rayon r2)."""
+    a, b = Vector(p0), Vector(p1)
+    v = b - a
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=seg, radius1=r1, radius2=r2, depth=v.length)
+    R = v.normalized().to_track_quat('Z', 'Y').to_matrix().to_4x4()
+    bmesh.ops.transform(bm, matrix=Matrix.Translation((a + b) / 2) @ R, verts=bm.verts)
+    return _finish(bm, name, material, (0, 0, 0), (0, 0, 0), (1, 1, 1), True, 0)
+
+
 def sphere(name, material, r, loc=(0, 0, 0), scale=(1, 1, 1), rot=(0, 0, 0), sub=2, smooth=True, half=False):
     bm = bmesh.new()
     bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=r)

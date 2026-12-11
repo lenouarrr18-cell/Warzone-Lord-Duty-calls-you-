@@ -1,7 +1,7 @@
 // Mode Battle Royale « The Final Battle » : zone qui rétrécit, butin au sol, pas de réapparition.
 // Le dernier survivant est couronné.
 import * as C from '../shared/constants.js';
-import { MAP_HALF, FORT_HALF } from '../shared/map.js';
+import { MAP_HALF, FORT_HALF, inLava } from '../shared/map.js';
 import { collidesAny, surfaceHeight } from '../shared/physics.js';
 import { WEAPONS } from '../shared/weapons.js';
 
@@ -67,7 +67,7 @@ export class BattleRoyale {
       const span = inFort ? FORT_HALF - 2.5 : MAP_HALF - 4;
       const x = (Math.random() * 2 - 1) * span;
       const z = (Math.random() * 2 - 1) * span;
-      if (collidesAny(boxes, x, 0.05, z) || surfaceHeight(boxes, x, z) > 0.1) continue;
+      if (collidesAny(boxes, x, 0.05, z) || surfaceHeight(boxes, x, z) > 0.1 || inLava(this.room.map, x, z, 1.5)) continue;
       if ([...this.loot.values()].some((l) => Math.hypot(l.x - x, l.z - z) < 5)) continue;
       const id = this.lootId++;
       this.loot.set(id, { id, k: inFort && this.loot.size < 2 ? 'rifle' : pick(), x: r2(x), y: 0, z: r2(z) });
@@ -97,7 +97,7 @@ export class BattleRoyale {
           const x = mate.x + Math.cos(a) * r;
           const z = mate.z + Math.sin(a) * r;
           if (Math.abs(x) > MAP_HALF - 3 || Math.abs(z) > MAP_HALF - 3) continue;
-          if (collidesAny(boxes, x, 0.05, z) || surfaceHeight(boxes, x, z) > 0.1) continue;
+          if (collidesAny(boxes, x, 0.05, z) || surfaceHeight(boxes, x, z) > 0.1 || inLava(this.room.map, x, z, 1.5)) continue;
           return { x: r2(x), z: r2(z) };
         }
       }
@@ -108,7 +108,7 @@ export class BattleRoyale {
       const x = (Math.random() * 2 - 1) * (MAP_HALF - 6);
       const z = (Math.random() * 2 - 1) * (MAP_HALF - 6);
       if (Math.max(Math.abs(x), Math.abs(z)) < FORT_HALF + 4) continue;
-      if (collidesAny(boxes, x, 0.05, z) || collidesAny(boxes, x + 0.5, 0.05, z + 0.5) || surfaceHeight(boxes, x, z) > 0.1) continue;
+      if (collidesAny(boxes, x, 0.05, z) || collidesAny(boxes, x + 0.5, 0.05, z + 0.5) || surfaceHeight(boxes, x, z) > 0.1 || inLava(this.room.map, x, z, 2)) continue;
       let d = 200;
       for (const q of this.room.players.values()) if (q !== p && q.alive) d = Math.min(d, Math.hypot(q.x - x, q.z - z));
       if (d > bestD) { bestD = d; best = { x: r2(x), z: r2(z) }; }

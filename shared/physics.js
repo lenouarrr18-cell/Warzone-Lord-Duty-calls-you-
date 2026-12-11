@@ -14,6 +14,27 @@ function overlaps(b, x, y, z) {
   );
 }
 
+// v0.9 — escalade : rebord saisissable devant le joueur (point d'arrivée) ou null.
+export function findLedge(boxes, s, yaw, maxRise, stepH) {
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  for (const reach of [0.5, 0.75]) {
+    const px = s.x + fx * reach, pz = s.z + fz * reach;
+    let top = -1;
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      if (px + 0.05 < b.min[0] || px - 0.05 > b.max[0] || pz + 0.05 < b.min[2] || pz - 0.05 > b.max[2]) continue;
+      if (b.max[1] <= s.y + stepH || b.max[1] > s.y + maxRise || b.min[1] > s.y + 1.2) continue;
+      if (b.max[1] > top) top = b.max[1];
+    }
+    if (top < 0) continue;
+    const tx = s.x + fx * (reach + 0.45), tz = s.z + fz * (reach + 0.45);
+    // Place à l'arrivée, et rien au-dessus de la tête pendant la montée.
+    if (collidesAny(boxes, tx, top + 0.01, tz) || collidesAny(boxes, s.x, top + 0.01, s.z)) continue;
+    return { x: tx, y: top + 0.001, z: tz };
+  }
+  return null;
+}
+
 export function collidesAny(boxes, x, y, z) {
   for (let i = 0; i < boxes.length; i++) if (overlaps(boxes[i], x, y, z)) return boxes[i];
   return null;

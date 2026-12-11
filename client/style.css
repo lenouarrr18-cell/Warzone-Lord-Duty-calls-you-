@@ -438,3 +438,10 @@ body.nofps #netinfo { display: none; }
   .mtab { font-size: 15px; padding: 5px 2px; }
   .mtab span { font-size: 9px; }
 }
+
+/* ---------- v0.9 : chiffres de dégâts ---------- */
+.dmgnum { position: absolute; left: 0; top: 0; font-weight: 900; font-size: 20px; color: #fff; pointer-events: none;
+  text-shadow: 0 0 3px #000, 0 2px 4px rgba(0,0,0,0.8); will-change: transform, opacity; }
+.dmgnum.head { color: #ffd23f; font-size: 24px; }
+.dmgnum.kill { color: #ff4b3e; font-size: 26px; }
+body.touch .dmgnum { font-size: 16px; } body.touch .dmgnum.head { font-size: 19px; } body.touch .dmgnum.kill { font-size: 21px; }

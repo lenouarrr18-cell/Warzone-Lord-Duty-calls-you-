@@ -28,6 +28,9 @@ BONEM = mat('Bone', '#ece6d6', 0.6)
 BLACK = mat('Black', '#121316', 0.9)
 PLUME = mat('Plume', '#c0262d', 0.8)
 OLIVE = mat('Olive', '#4b5236', 0.85)
+HAIR = mat('Hair', '#2a1d14', 0.9)
+LIP = mat('Lip', '#8a4a3c', 0.7)
+STUBBLE = mat('Stubble', '#8a6a55', 0.95)
 
 # ---------------------------------------------------------------- squelette
 BONES = [
@@ -112,6 +115,12 @@ for px in (-0.105, 0.105):
     P('head', box('ear', SKIN, (0.02, 0.04, 0.05), (px, -0.005, 1.665), bevel=0.008))
 for px in (-0.04, 0.04):
     P('head', box('eye', BLACK, (0.025, 0.01, 0.015), (px, 0.108, 1.685), bevel=0))
+    P('head', box('eyewhite', BONEM, (0.04, 0.008, 0.022), (px, 0.104, 1.685), bevel=0))
+    P('head', box('brow', HAIR, (0.05, 0.018, 0.014), (px, 0.106, 1.712), rot=(0, 8 if px > 0 else -8, 0), bevel=0.003))
+# v0.9 : visage plus expressif (bouche, barbe de trois jours, cheveux sur la nuque)
+P('head', box('mouth', LIP, (0.05, 0.01, 0.012), (0, 0.11, 1.608), bevel=0.003))
+P('head', box('stubble', STUBBLE, (0.13, 0.08, 0.04), (0, 0.075, 1.572), bevel=0.015))
+P('head', box('nape', HAIR, (0.17, 0.05, 0.07), (0, -0.085, 1.66), bevel=0.02))
 
 body = join(parts, 'body')
 parts = []
@@ -323,7 +332,22 @@ def anim_slide(t):
     return p
 
 
+def anim_strafe(t):
+    """Pas chassés vers la droite (joué à l'envers pour la gauche)."""
+    p = stance()
+    w = 2 * math.pi * t
+    p['hips'] = ((0.0, 0, 0.885 - 0.03 * math.cos(2 * w)), (0, 0, 0))
+    p['spine'] = (-8, 0, 4 * math.sin(w))
+    p['gun'] = ((0, 0, 0.01 * math.sin(2 * w)), (0, 0, 14), 1.0)
+    for s, x, ph in (('L', -0.12, 0.0), ('R', 0.12, math.pi)):
+        a = w + ph
+        lift = 0.14 * max(0.0, math.sin(a))
+        p[f'foot.{s}'] = (x + 0.2 * math.cos(a), 0.02 + 0.04 * math.sin(a), 0.09 + lift)
+    return p
+
+
 ANIMS = [  # nom, images, fonction
+    ('strafe', 16, anim_strafe),
     ('idle', 48, anim_idle),
     ('run', 16, anim_run),
     ('death', 24, anim_death),

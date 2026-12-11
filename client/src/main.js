@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { getMap } from '../../shared/map.js';
 import * as C from '../../shared/constants.js';
 import { WEAPONS, WEAPON_ORDER, CLASSIC_LOADOUT, dirFromAngles } from '../../shared/weapons.js';
-import { stepPhysics, raycastBoxes, rayGround, rayPlayer, collidesAny, surfaceHeight } from '../../shared/physics.js';
+import { stepPhysics, raycastBoxes, rayGround, rayPlayer, collidesAny, surfaceHeight, findLedge } from '../../shared/physics.js';
 import { Net } from './net.js';
 import { Input } from './input.js';
 import { buildWorld } from './world.js';
@@ -108,6 +108,10 @@ const TIPS = [
   'Les grenades rebondissent sur les murs : lance-les par-dessus les couverts.',
   'Sur mobile, glisse le doigt sur le bouton FEU pour viser en tirant.',
   'Au Port de Minuit, les conteneurs empilés font d\'excellents couverts… et des pièges.',
+  'Saute en avançant face à une caisse ou un muret : tu t\'y hisses (escalade).',
+  'Au Volcan de Cendres, la lave brûle vite et l\'armure ne protège pas : saute par-dessus les petites coulées.',
+  'Accroupi, ta tête est plus basse : idéal derrière un muret.',
+  'En plein sprint, accroupis-toi pour glisser vers un couvert.',
 ];
 const loadEl = { root: $('loading'), mode: $('load-mode'), map: $('load-map'), fill: $('load-fill'), steps: $('load-steps'), tip: $('load-tip') };
 let loadSteps = [];
@@ -830,7 +834,7 @@ function handlers(name) {
         if (!me.alive && game.ph === 'play') hud.showDeath(`${m.sq ? 'Escouade éliminée' : 'Éliminé'} · #${m.place} sur ${m.total}`, 'Tu regardes la fin de la Final Battle (clic / tap pour changer de joueur)');
       }, 2500);
     },
-    correct(m) { me.x = m.x; me.y = m.y; me.z = m.z; me.vy = 0; },
+    correct(m) { me.x = m.x; me.y = m.y; me.z = m.z; me.vy = 0; me.mantle = null; },
     snap(m) {
       game = m.g;
       const seen = new Set();
@@ -921,7 +925,7 @@ function handlers(name) {
       const o = new THREE.Vector3(...m.o);
       const e = new THREE.Vector3(...m.e);
       const r = remotes.get(m.id);
-      if (r) { o.set(r.pos.x, r.pos.y + 1.3, r.pos.z); r.lastShotAt = performance.now(); r.model.fire(); }
+      if (r) { r.model.fire(); r.model.muzzle(o); r.lastShotAt = performance.now(); }
       if (m.w === 'rocket') return; // la roquette est dessinée à part
       fx.tracer(o, e, m.w === 'sniper' ? '#9fd8ff' : '#ffe08a');
       if (m.w === 'shotgun') {
@@ -937,6 +941,8 @@ function handlers(name) {
     hit(m) {
       hud.hitmarker(m.head, m.kill || m.down);
       sfx.hit(m.head);
+      const victim = remotes.get(m.v);
+      if (victim) { victim.model.hurt(); damageNumber(victim.pos, m.dmg, m.head, m.kill || m.down); }
       if (m.down) hud.banner(`🩸 ${nameOf(m.v)} À TERRE`, 'small');
     },
     hurt(m) {
@@ -981,13 +987,14 @@ function handlers(name) {
       const how = m.c === 'nade' ? ' 💣 ' : m.c === 'strike' ? ' ☄ ' : m.c === 'rocket' ? ' 🚀 ' : m.c === 'bleed' ? ' 🩸 ' : m.head ? ' 🎯 ' : ' ☠ ';
       const icon = m.reg ? ` 👑${how.trim()} ` : m.k === m.v ? ' 💀 ' : how;
       if (m.c === 'zone') hud.feed(`${feedName(m.v)} 🌀 <span class="say">avalé par la zone</span>`);
+      else if (m.c === 'lava') hud.feed(`${feedName(m.v)} 🌋 <span class="say">a fini dans la lave</span>`);
       else hud.feed(`${feedName(m.k)}${icon}${feedName(m.v)}`);
       if (m.v === myId) {
         me.alive = false;
         me.downed = false;
         killerId = m.k === m.v ? null : m.k;
         const sub = isBR() ? 'Pas de réapparition dans la Final Battle…' : m.reg ? 'Ton règne est terminé… Réapparition dans 3 s' : 'Réapparition dans 3 s';
-        hud.showDeath(m.c === 'zone' ? 'La zone t\'a eu 🌀' : m.k === m.v ? 'Tu t\'es fait sauter tout seul 💀' : `Éliminé par ${nameOf(m.k)}`, sub);
+        hud.showDeath(m.c === 'zone' ? 'La zone t\'a eu 🌀' : m.c === 'lava' ? 'Brûlé par la lave 🌋' : m.k === m.v ? 'Tu t\'es fait sauter tout seul 💀' : `Éliminé par ${nameOf(m.k)}`, sub);
         input.resetAim();
       }
       if (m.k === myId && m.v !== myId) {
@@ -1314,7 +1321,15 @@ function updateRemotes(dt) {
     const g = r.model.group;
     g.position.copy(r.pos);
     g.rotation.y = s.yaw;
-    if (r.alive) r.model.animate(dt, Math.min(speed, 10), s.pitch, r.crouch ?? 0);
+    if (r.alive) {
+      // Vitesse dans le repère du soldat : avant/arrière et pas chassés.
+      const vx = dt > 0 ? (r.pos.x - r.lastPos.x) / dt : 0, vz = dt > 0 ? (r.pos.z - r.lastPos.z) / dt : 0;
+      const fwd = -vx * Math.sin(s.yaw) - vz * Math.cos(s.yaw);
+      const side = vx * Math.cos(s.yaw) - vz * Math.sin(s.yaw);
+      r.fwd = (r.fwd ?? 0) + (fwd - (r.fwd ?? 0)) * Math.min(1, dt * 10);
+      r.side = (r.side ?? 0) + (side - (r.side ?? 0)) * Math.min(1, dt * 10);
+      r.model.animate(dt, Math.min(speed, 10), s.pitch, r.crouch ?? 0, r.fwd, r.side);
+    }
     else r.model.animateDead(dt);
     const isLord = game.l === id && r.alive;
     r.model.crown.visible = isLord;
@@ -1473,7 +1488,28 @@ function update(dt) {
     const eyeT = me.downed ? C.DOWN_EYE : me.crouch === 2 ? C.CROUCH_EYE - 0.12 : me.crouch ? C.CROUCH_EYE : C.EYE_HEIGHT;
     me.eye += (eyeT - me.eye) * Math.min(1, dt * 12);
     const px = me.x, pz = me.z;
-    stepPhysics(me, map.boxes, dt, mx, mz, inp.jump && !me.downed && me.crouch !== 1);
+    // v0.9 : escalade (saut + avancer face à un rebord).
+    if (!me.mantle && inp.jump && f > 0.3 && !me.downed && me.crouch !== 2) {
+      const ledge = findLedge(map.boxes, me, me.yaw, C.MANTLE_HEIGHT, C.STEP_HEIGHT);
+      if (ledge && (me.onGround || me.vy < 4)) {
+        me.mantle = { t: 0, x0: me.x, y0: me.y, z0: me.z, ...ledge };
+        me.slideT = 0;
+        sfx.step(0, 0, true);
+      }
+    }
+    if (me.mantle) {
+      const M = me.mantle;
+      M.t += dt / C.MANTLE_TIME;
+      const k = Math.min(1, M.t);
+      // D'abord on monte, puis on bascule par-dessus le rebord.
+      const up = Math.min(1, k / 0.65);
+      const fwdK = Math.max(0, (k - 0.45) / 0.55);
+      me.y = M.y0 + (M.y - M.y0) * (1 - (1 - up) * (1 - up));
+      me.x = M.x0 + (M.x - M.x0) * fwdK;
+      me.z = M.z0 + (M.z - M.z0) * fwdK;
+      me.vy = 0;
+      if (k >= 1) { me.mantle = null; me.onGround = true; sfx.step(0, 0, true); }
+    } else stepPhysics(me, map.boxes, dt, mx, mz, inp.jump && !me.downed && me.crouch !== 1);
     me.speed = Math.hypot(me.x - px, me.z - pz) / dt;
     if (me.onGround && me.speed > 2.5) {
       me.stepAcc = (me.stepAcc ?? 0) + dt * me.speed;
@@ -1506,6 +1542,7 @@ function update(dt) {
     me.speed = 0;
     me.crouch = 0;
     me.slideT = 0;
+    me.mantle = null;
     me.eye = C.EYE_HEIGHT;
   }
 
@@ -1542,7 +1579,7 @@ function update(dt) {
   camera.updateProjectionMatrix();
   const scoped = me.aiming && me.weapon === 'sniper' && camera.fov < 35;
   view.group.visible = me.alive && !scoped && !me.downed;
-  view.update(dt, { speed: me.speed, aiming: me.aiming, onGround: me.onGround, reloading: !!me.reloadUntil });
+  view.update(dt, { speed: me.speed, aiming: me.aiming, onGround: me.onGround, reloading: !!me.reloadUntil || !!me.mantle });
 
   // Envoi de l'état
   if (playing && net && me.alive) {
@@ -1595,11 +1632,35 @@ function update(dt) {
   }
 }
 
+// v0.9 : chiffres de dégâts flottants au-dessus de la cible touchée.
+const dmgNums = [];
+const projV = new THREE.Vector3();
+function damageNumber(pos, dmg, head, kill) {
+  const el = document.createElement('div');
+  el.className = `dmgnum${head ? ' head' : ''}${kill ? ' kill' : ''}`;
+  el.textContent = kill ? `${dmg} ✖` : String(dmg);
+  $('hud').appendChild(el);
+  dmgNums.push({ el, x: pos.x + (Math.random() - 0.5) * 0.5, y: pos.y + 1.9, z: pos.z, t: 0 });
+  if (dmgNums.length > 14) dmgNums.shift().el.remove();
+}
+function updateDamageNumbers(dt) {
+  for (let i = dmgNums.length - 1; i >= 0; i--) {
+    const d = dmgNums[i];
+    d.t += dt;
+    if (d.t > 0.9) { d.el.remove(); dmgNums.splice(i, 1); continue; }
+    projV.set(d.x, d.y + d.t * 0.8, d.z).project(camera);
+    const vis = projV.z < 1;
+    d.el.style.opacity = vis ? String(Math.min(1, (0.9 - d.t) * 3)) : '0';
+    d.el.style.transform = `translate(${(projV.x * 0.5 + 0.5) * innerWidth}px, ${(-projV.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -50%) scale(${1 + Math.max(0, 0.15 - d.t) * 3})`;
+  }
+}
+
 function frame(t) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (t - last) / 1000);
   last = t;
   update(dt);
+  updateDamageNumbers(dt);
   gfx.render(dt);
   fpsAcc += dt; fpsN++;
   if (fpsAcc >= 1) {
@@ -1687,7 +1748,7 @@ const menuCam = (now = performance.now()) => {
 };
 menuCam();
 resize();
-if (params.has('debug')) window.__lf = { lootMeshes, get game() { return game; }, loadMap, profile, roster, me, remotes, camera, scene, createSoldier, makeCrown, fx, hud, hold: false, fakeLord: false, get net() { return net; }, rocketMeshes };
+if (params.has('debug')) window.__lf = { lootMeshes, get game() { return game; }, loadMap, mapRef: () => map, profile, roster, me, remotes, camera, scene, createSoldier, makeCrown, fx, hud, hold: false, fakeLord: false, get net() { return net; }, rocketMeshes, damageNumber };
 requestAnimationFrame(frame);
 // Fin de l'écran de démarrage, une fois la première image affichée.
 bootStep('Prêt !');

@@ -163,6 +163,8 @@ function createBlockSoldier(color, skin = 0) {
   return {
     group, upper, skin, ...extras,
     fire() {},
+    hurt() {},
+    muzzle(out) { return out.set(group.position.x, group.position.y + 1.3, group.position.z); },
     animateDead() {
       group.rotation.z = Math.PI / 2;
       group.position.y += 0.3;

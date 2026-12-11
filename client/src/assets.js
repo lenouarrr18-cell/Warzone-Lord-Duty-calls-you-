@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
-const ASSET_VERSION = '8';
+const ASSET_VERSION = '9';
 const lib = { soldier: null, clips: {}, weapons: {}, hands: {}, ready: false };
 export const assets = lib;
 
@@ -34,6 +34,18 @@ export async function loadAssets(onProgress) {
   }
   return lib.ready;
 }
+
+const FLASH_GEO = (() => {
+  const a = new THREE.PlaneGeometry(0.28, 0.28);
+  const b = a.clone().rotateY(Math.PI / 2);
+  const c = a.clone().rotateX(Math.PI / 2);
+  const g = new THREE.BufferGeometry();
+  const pos = [...a.attributes.position.array, ...b.attributes.position.array, ...c.attributes.position.array];
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex([...a.index.array, ...[...b.index.array].map((i) => i + 4), ...[...c.index.array].map((i) => i + 8)]);
+  return g;
+})();
+const FLASH_MAT = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 2.6, 1.1), transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false });
 
 const SKIN_PARTS = [
   ['helmet', 'goggles'],
@@ -72,6 +84,13 @@ export function buildSoldier(color, skin, extras) {
     return g;
   });
   guns[0].visible = true;
+  let gunIdx = 0;
+  // v0.9 : flash de bouche sur l'arme (le bloom le fait briller), et point de départ des traçantes.
+  const MUZZLE = [0.68, 0.36, 0.86, 0.62, 0.18, 0.76];
+  const flash = new THREE.Mesh(FLASH_GEO, FLASH_MAT);
+  flash.visible = false;
+  socket.add(flash);
+  let flashT = 0;
 
   const mixer = new THREE.AnimationMixer(root);
   const act = {};
@@ -94,22 +113,44 @@ export function buildSoldier(color, skin, extras) {
   const baseChest = bones.chest.quaternion.clone();
   const ax = new THREE.Vector3(1, 0, 0);
   let kick = 0;
+  let flinch = 0;
+  const flinchDir = new THREE.Vector3(0, 1, 0);
   let downed = false;
   let dead = false;
   const api = {
     group, skin, gltf: true, ...extras(group, color),
-    setWeapon(idx) { guns.forEach((g, i) => { g.visible = i === idx; }); },
+    setWeapon(idx) { gunIdx = idx; guns.forEach((g, i) => { g.visible = i === idx; }); },
+    // Position (monde) du bout du canon, pour les traçantes.
+    muzzle(out) {
+      root.updateMatrixWorld();
+      return socket.localToWorld(out.set(0, 0.015, -(MUZZLE[gunIdx] ?? 0.6)));
+    },
+    hurt() {
+      flinch = 1;
+      flinchDir.set(Math.random() - 0.5, (Math.random() - 0.5) * 0.6, Math.random() - 0.5).normalize();
+    },
     setDowned(on) { downed = on; },
-    fire() { kick = 1; },
-    animate(dt, speed, pitch, crouch = 0) {
+    fire() {
+      kick = 1;
+      flashT = 0.05;
+      flash.position.set(0, 0.015, -(MUZZLE[gunIdx] ?? 0.6) - 0.06);
+      flash.rotation.z = Math.random() * Math.PI;
+      flash.visible = true;
+    },
+    // fwd/side : vitesse dans le repère du soldat (avant / droite), pour courir en arrière et en pas chassés.
+    animate(dt, speed, pitch, crouch = 0, fwd = speed, side = 0) {
       if (dead) { dead = false; play('idle', 0.05); }
       let state = 'idle';
+      const lateral = Math.abs(side) > Math.abs(fwd) * 1.2;
       if (downed) state = 'downed';
       else if (crouch === 2) state = 'slide';
       else if (crouch === 1) state = 'crouch';
-      else if (speed > 0.8) state = 'run';
+      else if (speed > 0.8) state = lateral && act.strafe ? 'strafe' : 'run';
       play(state);
-      act.run.timeScale = Math.max(0.6, speed / 7.2);
+      act.run.timeScale = Math.max(0.6, speed / 7.2) * (fwd < -0.3 ? -0.8 : 1);
+      if (act.strafe) act.strafe.timeScale = Math.max(0.6, speed / 5.5) * (side < 0 ? -1 : 1);
+      flashT -= dt;
+      if (flashT <= 0) flash.visible = false;
       act.downed.timeScale = speed > 0.3 ? 1.2 : 0.25;
       // Le mixeur ne réécrit un os que si sa valeur animée change : on retire d'abord notre ajout précédent.
       bones.spine.quaternion.copy(baseSpine);
@@ -119,10 +160,13 @@ export function buildSoldier(color, skin, extras) {
       baseChest.copy(bones.chest.quaternion);
       // Visée verticale et recul répartis sur le dos (après l'animation).
       kick = Math.max(0, kick - dt * 9);
+      flinch = Math.max(0, flinch - dt * 6);
       if (!downed) {
         const p = Math.max(-1.2, Math.min(1.2, pitch)) * 0.5 + kick * 0.12;
         bones.spine.quaternion.multiply(qa.setFromAxisAngle(ax, p * 0.55));
         bones.chest.quaternion.multiply(qa.setFromAxisAngle(ax, p * 0.45));
+        // Réaction à l'impact : le buste encaisse le coup.
+        if (flinch > 0) bones.chest.quaternion.multiply(qa.setFromAxisAngle(flinchDir, flinch * 0.35));
       }
     },
     animateDead(dt) {

@@ -29,13 +29,20 @@ export class Minimap {
     const off = document.createElement('canvas');
     off.width = off.height = size;
     const g = off.getContext('2d');
-    g.fillStyle = { snow: '#cdd6e0', night: '#23262d' }[this.map.theme] ?? '#3d3f2e';
+    g.fillStyle = { snow: '#cdd6e0', night: '#23262d', ash: '#2b2422' }[this.map.theme] ?? '#3d3f2e';
     g.fillRect(0, 0, size, size);
     const k = size / (MAP_HALF * 2);
     for (const b of this.map.boxes) {
       if (b.kind === 'boundary') continue;
       g.fillStyle = KIND_COLORS[b.kind] ?? '#777';
       g.fillRect((b.min[0] + MAP_HALF) * k, (b.min[2] + MAP_HALF) * k, (b.max[0] - b.min[0]) * k, (b.max[2] - b.min[2]) * k);
+    }
+    // Coulées de lave (Volcan de Cendres).
+    g.fillStyle = '#ff5a12';
+    for (const l of this.map.lava ?? []) {
+      g.beginPath();
+      g.arc((l.x + MAP_HALF) * k, (l.z + MAP_HALF) * k, l.r * k, 0, Math.PI * 2);
+      g.fill();
     }
     this.base = off;
     this.k = k;

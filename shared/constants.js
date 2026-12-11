@@ -140,3 +140,10 @@ export const CROUCH_DROP = 0.48;      // la hitbox (tête + corps) descend d'aut
 export const SLIDE_SPEED = 11;
 export const SLIDE_TIME = 0.8;        // s
 export const SLIDE_COOLDOWN = 1.1;    // s
+
+// v0.9 — escalade : saut + avancer face à un rebord jusqu'à 2,1 m au-dessus des pieds.
+export const MANTLE_HEIGHT = 2.1;
+export const MANTLE_TIME = 0.42;      // s
+
+// v0.9 — Volcan de Cendres : les coulées de lave brûlent.
+export const LAVA_DPS = 14;

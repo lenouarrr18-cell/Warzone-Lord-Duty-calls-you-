@@ -1,6 +1,6 @@
 // IA des bots : ils comblent les salles quand on est peu, visent le trône et chassent le Seigneur.
 import * as C from '../shared/constants.js';
-import { FORT_HALF, MAP_HALF } from '../shared/map.js';
+import { FORT_HALF, MAP_HALF, inLava } from '../shared/map.js';
 import { stepPhysics, raycastBoxes, collidesAny } from '../shared/physics.js';
 import { dirFromAngles } from '../shared/weapons.js';
 
@@ -85,6 +85,8 @@ export class BotBrain {
     if (newTarget && newTarget !== this.target) {
       this.reactAt = t + (300 + (1 - this.skill) * 550) * this.react;
     }
+    // v0.9 : à distance, certains bots s'accroupissent pour tirer (plus durs à toucher, mais plus lents).
+    if (newTarget !== this.target) this.crouchy = Math.random() < 0.45;
     this.target = newTarget;
 
     const reached = this.waypoint && Math.hypot(this.waypoint.x - b.x, this.waypoint.z - b.z) < (this.lootId ? 0.8 : 2.5);
@@ -313,6 +315,27 @@ export class BotBrain {
       }
       this.lastPos = { x: b.x, z: b.z };
       this.stuckCheckAt = t + 800;
+    }
+    // v0.9 : accroupi en tirant de loin.
+    const tgt = this.target ? room.players.get(this.target) : null;
+    const far = tgt && Math.hypot(tgt.x - b.x, tgt.z - b.z) > 20;
+    b.crouch = this.crouchy && far && !b.downed ? 1 : 0;
+    if (b.crouch) { mx *= C.CROUCH_SPEED / C.WALK_SPEED; mz *= C.CROUCH_SPEED / C.WALK_SPEED; }
+    // v0.9 : la lave, on la contourne (et on en sort au plus vite si on y est).
+    if (room.map.lava?.length) {
+      const sp = Math.hypot(mx, mz);
+      const ahead = inLava(room.map, b.x + mx * 0.5, b.z + mz * 0.5, 1.3) || inLava(room.map, b.x, b.z, 0.6);
+      if (ahead) {
+        const ax = b.x - ahead.x, az = b.z - ahead.z;
+        const al = Math.hypot(ax, az) || 1;
+        const v = Math.max(sp, C.WALK_SPEED);
+        // On glisse le long du bord : composante tangente conservée + poussée vers l'extérieur.
+        const tx = -az / al, tz = ax / al;
+        const tang = (mx * tx + mz * tz) >= 0 ? 1 : -1;
+        mx = (ax / al) * v * 0.7 + tx * tang * v * 0.7;
+        mz = (az / al) * v * 0.7 + tz * tang * v * 0.7;
+      }
+      if (this.waypoint && inLava(room.map, this.waypoint.x, this.waypoint.z, 1)) this.waypoint = null;
     }
     stepPhysics(b, room.map.boxes, dt, mx, mz, jump);
   }

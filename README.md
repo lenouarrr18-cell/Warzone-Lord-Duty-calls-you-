@@ -78,6 +78,15 @@ de Call of Duty et Fortnite, autour d'une mécanique originale : **la Seigneurie
 - **Nouvelle carte : Port de Minuit** (nuit, pluie, conteneurs, lampadaires).
 - Nouveaux défis du jour (relever des coéquipiers, gagner des duels, roquettes, fusil à pompe).
 
+## Nouveautés v0.9 — « Sensations & Volcan »
+
+- **Escalade** : saute en avançant face à un rebord (caisse, muret, conteneur bas, jusqu'à ~2,1 m) pour t'y hisser. Le test vérifie qu'il y a de la place au-dessus.
+- **Nouvelle carte : 🌋 Volcan de Cendres** (4ᵉ carte de la rotation, au choix en salon privé) : ciel rougeoyant, sol de cendre, braises qui montent et **coulées de lave** lumineuses. Marcher dedans brûle (14 PV/s, l'armure ne protège pas) ; sauter par-dessus est sans danger. Les coulées apparaissent sur la mini-carte. Bots, butin et apparitions de la Final Battle les évitent.
+- **Animations** : course en arrière et **pas chassés** (nouvelle animation Blender), réaction du buste quand un soldat est touché. Les traçantes et un **flash de bouche** partent maintenant du canon de l'arme.
+- **Chiffres de dégâts** au-dessus de la cible touchée (jaune pour la tête, rouge quand elle tombe).
+- **Bots** : certains s'accroupissent pour tirer de loin.
+- **Modèles retouchés** : visages plus détaillés (sourcils, yeux, bouche, barbe), avant-bras en vue FPS qui descendent hors de l'écran.
+
 ## Nouveautés v0.8 — « Masterclass »
 
 - **Bots plus justes** : 3 niveaux de difficulté (*Facile*, *Normal*, *Difficile* = l'ancien niveau). Les salons publics sont en *Normal* avec une **aide adaptative** : si les joueurs meurent souvent face aux bots, ceux-ci visent moins bien, réagissent plus lentement et tirent par rafales plus courtes. En salon privé, le chef choisit la difficulté. En simulation, un joueur immobile meurt ~2× moins souvent qu'en v0.7 en *Normal*, ~4× moins en *Facile*.

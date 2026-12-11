@@ -55,6 +55,21 @@ const TEX = {
     noise(g, s, 7000, ['#dde4ec', '#f6f9fc', '#d3dbe5', '#ffffff'], 1, 5);
     noise(g, s, 250, ['#c3ccd8', '#b7c2cf'], 3, 9);
   }),
+  ash: () => canvasTex(512, (g, s) => {
+    g.fillStyle = '#2e2826'; g.fillRect(0, 0, s, s);
+    noise(g, s, 9000, ['#262120', '#383130', '#2a2422', '#433a36'], 1, 4);
+    noise(g, s, 260, ['#1b1716', '#4b403b'], 4, 12);
+    noise(g, s, 60, ['rgba(255,110,30,0.35)'], 1, 3); // braises
+  }),
+  ashRoof: () => canvasTex(128, (g, s) => {
+    g.fillStyle = '#4a4240'; g.fillRect(0, 0, s, s);
+    noise(g, s, 900, ['#3d3634', '#5a504c', '#433b39'], 1, 3);
+  }),
+  lava: () => canvasTex(256, (g, s) => {
+    g.fillStyle = '#ff5a12'; g.fillRect(0, 0, s, s);
+    noise(g, s, 400, ['#ffb03a', '#ff7a1c', '#ffd36a'], 4, 18);
+    noise(g, s, 160, ['#7a1a05', '#4a0e02'], 6, 22); // croûte
+  }),
   snowRoof: () => canvasTex(128, (g, s) => {
     g.fillStyle = '#f1f4f8'; g.fillRect(0, 0, s, s);
     noise(g, s, 900, ['#e2e8ef', '#ffffff', '#d9e0e8'], 1, 3);
@@ -152,6 +167,11 @@ const THEMES = {
     sky: ['#27466f', '#7f9cc0', '#f2b37a'], fog: ['#d9b896', 60, 230],
     hemi: ['#c7d8f0', '#5b4a3a', 1.1], sun: ['#ffe2b8', 2.2], ground: 'ground', roof: 'roof',
     tints: ['#c9c1b0', '#a9b3b8', '#c4a789', '#9ea596'], exposure: 1.05,
+  },
+  ash: {
+    sky: ['#1a0d0b', '#4a1f14', '#b8461d'], fog: ['#3a1d16', 30, 165],
+    hemi: ['#ffb08a', '#2a1410', 0.85], sun: ['#ff9a5c', 1.6], ground: 'ash', roof: 'ashRoof',
+    tints: ['#6a5d57', '#5a4c46', '#7a6a60', '#4e4642'], exposure: 1.15, embers: true,
   },
   snow: {
     sky: ['#3d5f88', '#b4c6dc', '#eef2f7'], fog: ['#dbe4ee', 45, 200],
@@ -351,10 +371,34 @@ export function buildWorld(scene, map, { shadows, shadowSize = 2048, renderer = 
   const flagPos = flagGeo.attributes.position;
   const flagBase = Float32Array.from(flagPos.array);
 
-  // Neige qui tombe autour du joueur (carte enneigée).
+  // v0.9 : coulées de lave (lueur + bloom) et bordure de roche.
+  const lavaMeshes = [];
+  if (map.lava?.length) {
+    const ltex = TEX.lava();
+    ltex.repeat.set(2, 2);
+    const lavaMat = new THREE.MeshStandardMaterial({ map: ltex, emissive: new THREE.Color('#ff4a0a'), emissiveMap: ltex, emissiveIntensity: 2.2, roughness: 0.6 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: '#1c1614', roughness: 1 });
+    for (const l of map.lava) {
+      const m = new THREE.Mesh(new THREE.CircleGeometry(l.r, 28), lavaMat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(l.x, 0.03, l.z);
+      root.add(m);
+      lavaMeshes.push(m);
+      const rim = new THREE.Mesh(new THREE.RingGeometry(l.r, l.r + 0.6, 28), rimMat);
+      rim.rotation.x = -Math.PI / 2;
+      rim.position.set(l.x, 0.035, l.z);
+      rim.receiveShadow = shadows;
+      root.add(rim);
+      const glow = new THREE.PointLight('#ff6a20', 18, l.r * 4, 1.6);
+      glow.position.set(l.x, 1.2, l.z);
+      root.add(glow);
+    }
+  }
+
+  // Neige / pluie / braises autour du joueur.
   let flakes = null;
-  if (T.snowfall || T.rain) {
-    const N = T.rain ? (shadows ? 3000 : 1400) : shadows ? 2500 : 1200;
+  if (T.snowfall || T.rain || T.embers) {
+    const N = T.rain ? (shadows ? 3000 : 1400) : T.embers ? (shadows ? 1400 : 700) : shadows ? 2500 : 1200;
     const arr = new Float32Array(N * 3);
     for (let i = 0; i < N; i++) {
       arr[i * 3] = (Math.random() - 0.5) * 80;
@@ -364,7 +408,8 @@ export function buildWorld(scene, map, { shadows, shadowSize = 2048, renderer = 
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
     flakes = new THREE.Points(g, new THREE.PointsMaterial({
-      color: T.rain ? '#9fb4d8' : '#ffffff', size: T.rain ? 0.09 : 0.16, transparent: true, opacity: T.rain ? 0.6 : 0.9, depthWrite: false,
+      color: T.rain ? '#9fb4d8' : T.embers ? new THREE.Color(3, 1.1, 0.3) : '#ffffff', size: T.rain ? 0.09 : T.embers ? 0.12 : 0.16, transparent: true, opacity: T.rain ? 0.6 : 0.9, depthWrite: false,
+      blending: T.embers ? THREE.AdditiveBlending : THREE.NormalBlending, toneMapped: !T.embers,
       map: canvasTex(32, (g, n) => { const r = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); r.addColorStop(0, '#fff'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, n, n); }, false),
     }));
     flakes.frustumCulled = false;
@@ -386,12 +431,15 @@ export function buildWorld(scene, map, { shadows, shadowSize = 2048, renderer = 
     },
     update(dt, game, colorOf, cam) {
       time += dt;
+      for (const m of lavaMeshes) m.material.emissiveIntensity = 2 + Math.sin(time * 1.7) * 0.35;
+      if (lavaMeshes[0]) lavaMeshes[0].material.map.offset.set(time * 0.01, time * 0.006);
       if (flakes && cam) {
         flakes.position.set(Math.round(cam.position.x / 10) * 10, 0, Math.round(cam.position.z / 10) * 10);
         const a = flakes.geometry.attributes.position;
         for (let i = 0; i < a.count; i++) {
-          let y = a.getY(i) - dt * (T.rain ? 18 : 2.2);
+          let y = a.getY(i) + dt * (T.rain ? -18 : T.embers ? 1.4 : -2.2);
           if (y < 0) y += 30;
+          if (y > 30) y -= 30;
           a.setY(i, y);
           a.setX(i, a.getX(i) + Math.sin(time + i) * dt * 0.3);
         }

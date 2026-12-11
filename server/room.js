@@ -1,6 +1,6 @@
 // Une salle de jeu : le serveur est l'autorité sur les dégâts, les morts, le trône et le score.
 // v0.7 : salons privés (lobby + chef de salon), escouades (à terre / relever), armure, nouvelles armes, duel classé.
-import { getMap, MAPS, FORT_HALF } from '../shared/map.js';
+import { getMap, MAPS, FORT_HALF, inLava } from '../shared/map.js';
 import * as C from '../shared/constants.js';
 import { WEAPONS, WEAPON_ORDER, CLASSIC_LOADOUT, damageAt } from '../shared/weapons.js';
 import { raycastBoxes, rayGround, rayPlayer, stepProjectile, surfaceHeight } from '../shared/physics.js';
@@ -529,11 +529,24 @@ export class Room {
     return false;
   }
 
+  // v0.9 — la lave brûle ceux qui marchent dedans (pas ceux qui sautent par-dessus).
+  updateLava(dt) {
+    if (!this.map.lava?.length) return;
+    for (const p of this.players.values()) {
+      if (!p.alive || p.y > 0.35) continue;
+      const l = inLava(this.map, p.x, p.z);
+      if (!l) { p.lavaAcc = 0; continue; }
+      // Brûlure par à-coups (2 fois par seconde) plutôt qu'un message à chaque tick.
+      p.lavaAcc = (p.lavaAcc ?? 0.45) + dt;
+      if (p.lavaAcc >= 0.5) { p.lavaAcc -= 0.5; this.damage(p, p, C.LAVA_DPS * 0.5, false, 'lava', [l.x, 0, l.z]); }
+    }
+  }
+
   damage(target, attacker, amount, head, cause = 'gun', src = null) {
     const t = now();
     if (!target.alive || t < target.protectUntil) return;
     // L'armure encaisse une partie des dégâts (pas ceux de la zone ni de l'hémorragie).
-    if (target.armor > 0 && !target.downed && cause !== 'zone') {
+    if (target.armor > 0 && !target.downed && cause !== 'zone' && cause !== 'lava') {
       const a = Math.min(target.armor, amount * C.ARMOR_ABSORB);
       target.armor -= a;
       amount -= a;
@@ -941,6 +954,7 @@ export class Room {
       if (this.br) this.br.update(dt, t);
       else this.updateCapture(dt);
       this.updateProjectiles(dt, t);
+      this.updateLava(dt);
     }
 
     const snap = [];

@@ -42,10 +42,17 @@ export const MAPS = [
   { id: 0, name: 'Forteresse du Crépuscule', seed: 1337, theme: 'dusk', buildings: 26, bMin: 5, bRange: 8, bHigh: 8, covers: 70, lowWall: 0.35 },
   { id: 1, name: 'Citadelle des Neiges', seed: 4242, theme: 'snow', buildings: 38, bMin: 4, bRange: 5, bHigh: 6, covers: 95, lowWall: 0.55 },
   { id: 2, name: 'Port de Minuit', seed: 9031, theme: 'night', buildings: 44, bMin: 3, bRange: 4, bHigh: 3, covers: 80, lowWall: 0.4, containers: true },
+  { id: 3, name: 'Volcan de Cendres', seed: 6661, theme: 'ash', buildings: 22, bMin: 5, bRange: 7, bHigh: 5, covers: 85, lowWall: 0.5, lava: 11 },
 ];
 
 const BUILT = new Map();
 // Carte construite (mise en cache) à partir de son numéro.
+// Dans une coulée de lave ? (marge > 0 pour l'éviter de loin)
+export function inLava(map, x, z, margin = 0) {
+  for (const l of map.lava ?? []) if (Math.hypot(x - l.x, z - l.z) < l.r + margin) return l;
+  return null;
+}
+
 export function getMap(id) {
   const def = MAPS[id] ?? MAPS[0];
   if (!BUILT.has(def.id)) BUILT.set(def.id, buildMap(def.seed, def));
@@ -143,6 +150,20 @@ export function buildMap(seed, def = MAPS[0]) {
   }
   boxes.push(...covers);
 
+  // v0.9 — coulées de lave (Volcan de Cendres) : disques au sol qui brûlent, loin des abris et des apparitions.
+  const lava = [];
+  for (let tries = 0; tries < 600 && lava.length < (def.lava ?? 0); tries++) {
+    const r = 2.6 + rnd() * 2.6;
+    const x = (rnd() * 2 - 1) * (H - 8);
+    const z = (rnd() * 2 - 1) * (H - 8);
+    const zone = { min: [x - r, 0, z - r], max: [x + r, 0, z + r] };
+    if (boxesOverlap2D(zone, { min: [-F - 4, 0, -F - 4], max: [F + 4, 0, F + 4] }, 0)) continue;
+    if (nearSpawn(zone, 5)) continue;
+    if (boxes.some((o) => o.kind !== 'boundary' && boxesOverlap2D(zone, o, 1.2))) continue;
+    if (lava.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r + 6)) continue;
+    lava.push({ x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, r: Math.round(r * 100) / 100 });
+  }
+
   // Arrondi pour que client et serveur aient exactement les mêmes valeurs.
   for (const b of boxes) {
     for (let i = 0; i < 3; i++) {
@@ -151,5 +172,5 @@ export function buildMap(seed, def = MAPS[0]) {
     }
   }
 
-  return { id: def.id, name: def.name, theme: def.theme, seed, boxes, spawns };
+  return { id: def.id, name: def.name, theme: def.theme, seed, boxes, spawns, lava };
 }
