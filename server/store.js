@@ -36,7 +36,12 @@ const PUBLIC = (r) => r && ({
 });
 
 class PgStore {
-  constructor(url) { this.url = url; this.kind = 'postgres'; }
+  constructor(url) {
+    // « sslmode=require » est déjà traité comme une vérification complète du certificat :
+    // on l'écrit explicitement pour garder ce comportement sûr et éviter l'avertissement de pg.
+    this.url = /uselibpqcompat=/.test(url) ? url : url.replace(/sslmode=(prefer|require|verify-ca)\b/, 'sslmode=verify-full');
+    this.kind = 'postgres';
+  }
   async init() {
     const { default: pg } = await import('pg');
     this.pool = new pg.Pool({ connectionString: this.url, max: 5 });
