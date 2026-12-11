@@ -5,3 +5,4 @@ client/dist/
 client/licences.txt
 data/
 build/
+__pycache__/
