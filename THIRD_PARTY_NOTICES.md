@@ -233,7 +233,14 @@ express Statement of Purpose.
 
 Copyright (c) 2016-2026 Arseny Kapoulkine. Distribué sous licence MIT (texte identique à celui de three.js ci-dessus).
 
+## MakeHuman — données du corps humain (CC0 1.0, domaine public)
+
+Le soldat de la v1.0 (`client/assets/soldier.glb`) est construit à partir des données MakeHuman, publiées sous **CC0 1.0** (domaine public, aucune obligation) : maillage de base, cibles morphologiques (sexe, âge, musculature, proportions…), poids du squelette « game_engine », maillage et texture des yeux (`brown_eye.png`), masques UV des lèvres, paupières et oreilles. Ces données viennent de l'extension MPFB2 et du dépôt MakeHuman (makehumancommunity). Détenteurs des droits lors de la mise en CC0 (2020) : Data Collection AB, Joel Palmius, Jonas Hauquier. La peau, les vêtements, l'équipement et les animations sont produits par les scripts du projet.
+
 ## Outils de production (non distribués avec le jeu)
+
+- **MPFB2** (extension MakeHuman pour Blender, code GPL v3) sert uniquement à créer l'humain dans `tools/blender/human_soldier.py` ; son code n'est ni copié ni distribué avec le jeu. Les fichiers qu'il produit ne sont pas soumis à la GPL.
+- **Blender 4.2** (module Python `bpy`, GPL) cuit la peau et les tissus avec le moteur Cycles et exporte le glTF.
 
 - **Blender** (GPL) sert uniquement à générer les modèles via les scripts de `tools/blender/`. Les modèles produits (`client/assets/*.glb`) sont des créations originales du projet ; la GPL de Blender ne s'applique pas aux fichiers qu'il exporte.
 - **glTF-Transform** (MIT, @gltf-transform/cli) compresse les modèles (meshopt + quantification).

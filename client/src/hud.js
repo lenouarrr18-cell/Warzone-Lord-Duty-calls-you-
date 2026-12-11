@@ -226,7 +226,23 @@ export class Hud {
     this.el.death.classList.remove('hidden');
   }
 
-  hideDeath() { this.el.death.classList.add('hidden'); }
+  hideDeath() { this.el.death.classList.add('hidden'); this.hideKillcam(); }
+
+  // v1.0 : carte de la killcam (nom du tueur, arme, distance, PV qu'il lui reste).
+  killcam(name, weapon, dist, hp, head, color) {
+    const el = document.getElementById('killcam');
+    if (!el) return;
+    const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    el.innerHTML = `<div class="kc-tag">KILLCAM</div><div class="kc-name" style="border-color:${esc(color)}">${esc(name)}</div>`
+      + `<div class="kc-info"><span>🔫 ${esc(weapon)}</span><span>📏 ${dist} m</span><span>❤ ${hp} PV</span>${head ? '<span class="kc-head">🎯 Tête</span>' : ''}</div>`;
+    el.classList.remove('hidden');
+    this.el.death.classList.add('kc');
+  }
+
+  hideKillcam() {
+    document.getElementById('killcam')?.classList.add('hidden');
+    this.el.death.classList.remove('kc');
+  }
 }
 
 export { esc };

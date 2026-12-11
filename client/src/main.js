@@ -212,6 +212,9 @@ let sendAcc = 0;
 let deathCam = 0;
 let lastFired = false;
 let killerId = null;
+// v1.0 : killcam — la caméra rejoint le tueur et le filme de face quelques secondes.
+const KILLCAM_TIME = 3.2;
+let killcam = null;
 const nadeMeshes = new Map();
 let strikes = [];
 let shake = 0;
@@ -798,6 +801,8 @@ function handlers(name) {
       if (m.w) { me.weapon = m.w; view.setWeapon(m.w); }
       deathCam = 0;
       killerId = null;
+      killcam = null;
+      hud.hideKillcam();
       spectating = false;
       specTarget = null;
       myPlace = 0;
@@ -993,6 +998,12 @@ function handlers(name) {
         me.alive = false;
         me.downed = false;
         killerId = m.k === m.v ? null : m.k;
+        const kr = killerId != null ? remotes.get(killerId) : null;
+        killcam = kr && m.c !== 'zone' && m.c !== 'lava' ? { t: 0, from: camera.position.clone(), orbit: 0 } : null;
+        if (killcam) {
+          const dist = Math.round(Math.hypot(kr.pos.x - me.x, kr.pos.z - me.z));
+          hud.killcam(nameOf(killerId), WEAPONS[WEAPON_ORDER[kr.widx]]?.name ?? '', dist, Math.max(0, Math.round(kr.hp)), !!m.head, kr.color || colorOf(killerId));
+        }
         const sub = isBR() ? 'Pas de réapparition dans la Final Battle…' : m.reg ? 'Ton règne est terminé… Réapparition dans 3 s' : 'Réapparition dans 3 s';
         hud.showDeath(m.c === 'zone' ? 'La zone t\'a eu 🌀' : m.c === 'lava' ? 'Brûlé par la lave 🌋' : m.k === m.v ? 'Tu t\'es fait sauter tout seul 💀' : `Éliminé par ${nameOf(m.k)}`, sub);
         input.resetAim();
@@ -1403,6 +1414,32 @@ function updateZone(dt) {
 }
 
 // Spectateur : suit un survivant (clic / tap pour changer). Renvoie false s'il n'y a personne à suivre.
+// Killcam : on monte d'abord au-dessus de son corps, puis la caméra file se placer face au tueur
+// (légèrement de trois quarts, à hauteur d'épaule) et tourne lentement autour de lui.
+const kcTarget = new THREE.Vector3();
+const kcLook = new THREE.Vector3();
+function updateKillcam(dt, k) {
+  killcam.t += dt;
+  const t = killcam.t;
+  if (t > KILLCAM_TIME - 0.05) { hud.hideKillcam(); deathCam = 1; }
+  killcam.orbit += dt * 0.22;
+  const yaw = k.model.group.rotation.y;
+  const a = yaw + 0.55 + killcam.orbit;
+  // Devant le tueur = direction de son regard (-sin, -cos).
+  kcTarget.set(k.pos.x - Math.sin(a) * 2.5, k.pos.y + 1.72, k.pos.z - Math.cos(a) * 2.5);
+  kcLook.set(k.pos.x, k.pos.y + 1.42, k.pos.z);
+  const rise = Math.min(1, t / 0.5);
+  const fly = Math.max(0, Math.min(1, (t - 0.45) / 0.9));
+  const e = fly * fly * (3 - 2 * fly);
+  tmpV.set(me.x, me.y + C.EYE_HEIGHT + rise * 1.6, me.z);
+  camera.position.lerpVectors(tmpV, kcTarget, e);
+  // Pendant le vol, une petite parabole pour ne pas traverser le décor bas.
+  camera.position.y += Math.sin(e * Math.PI) * 1.2;
+  camera.lookAt(kcLook);
+  me.yaw = camera.rotation.y;
+  me.pitch = camera.rotation.x;
+}
+
 function spectate(inp, dt) {
   let alive = [...remotes.entries()].filter(([, r]) => r.alive);
   if (!alive.length) return false;
@@ -1551,6 +1588,8 @@ function update(dt) {
   if (me.alive || !playing) {
     camera.position.set(me.x, me.y + (me.downed && playing ? C.DOWN_EYE : playing ? me.eye : C.EYE_HEIGHT), me.z);
     camera.rotation.set(me.pitch, me.yaw, 0);
+  } else if (killcam && killcam.t < KILLCAM_TIME && killerId != null && remotes.get(killerId)) {
+    updateKillcam(dt, remotes.get(killerId));
   } else if (isBR() && (spectating || deathCam >= 1) && spectate(inp, dt)) {
     // Spectateur (Battle Royale) : caméra derrière un survivant.
   } else {
@@ -1748,7 +1787,7 @@ const menuCam = (now = performance.now()) => {
 };
 menuCam();
 resize();
-if (params.has('debug')) window.__lf = { lootMeshes, get game() { return game; }, loadMap, mapRef: () => map, profile, roster, me, remotes, camera, scene, createSoldier, makeCrown, fx, hud, hold: false, fakeLord: false, get net() { return net; }, rocketMeshes, damageNumber };
+if (params.has('debug')) window.__lf = { lootMeshes, get game() { return game; }, get killcam() { return killcam; }, loadMap, mapRef: () => map, profile, roster, me, remotes, camera, scene, createSoldier, makeCrown, fx, hud, hold: false, fakeLord: false, get net() { return net; }, rocketMeshes, damageNumber };
 requestAnimationFrame(frame);
 // Fin de l'écran de démarrage, une fois la première image affichée.
 bootStep('Prêt !');

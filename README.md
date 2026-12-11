@@ -78,6 +78,13 @@ de Call of Duty et Fortnite, autour d'une mécanique originale : **la Seigneurie
 - **Nouvelle carte : Port de Minuit** (nuit, pluie, conteneurs, lampadaires).
 - Nouveaux défis du jour (relever des coéquipiers, gagner des duels, roquettes, fusil à pompe).
 
+## Nouveautés v1.0 — « Visages »
+
+- **Soldats réalistes** : les personnages sont maintenant de vrais humains, créés avec **MakeHuman** (extension MPFB2 pour Blender, données CC0) : vraie morphologie, vrai visage (nez, lèvres, paupières, oreilles, yeux texturés), doigts refermés sur l'arme. La **peau est réaliste** : teint nuancé, rougeurs des joues et du nez, lèvres, cernes, sourcils, barbe de trois jours, cheveux ras et pores en relief, le tout calculé dans Blender (Cycles) puis cuit en textures avec occlusion ambiante. **5 teints de peau**, toujours le même pour un même pseudo.
+- **Tenue moulée sur le corps** : treillis camouflé teinté à la couleur de l'équipe, pantalon camouflé, gants, rangers ; gilet tactique, ceinture, col et poignets suivent le corps quand il bouge. Casque moderne, béret, cagoule (qui épouse le visage), plumet, cape, crâne, épaulettes et armure royale ont été refaits pour la nouvelle tête. Environ 15 000 triangles par soldat, textures de 2048² (~0,9 Mo le modèle).
+- **Killcam** : quand tu tombes, la caméra s'élève puis file se placer face à ton tueur et tourne autour de lui, avec une carte qui affiche son nom, son arme, la distance du tir, les PV qu'il lui reste et si c'était un tir à la tête.
+- Régénérer le soldat : `npm run assets:human` (télécharge Blender 4.2 en module Python, MPFB2 et les yeux MakeHuman au premier lancement ; nécessite Python 3.11). Les armes : `npm run assets:weapons` (Blender 4).
+
 ## Nouveautés v0.9 — « Sensations & Volcan »
 
 - **Escalade** : saute en avançant face à un rebord (caisse, muret, conteneur bas, jusqu'à ~2,1 m) pour t'y hisser. Le test vérifie qu'il y a de la place au-dessus.
@@ -98,7 +105,7 @@ de Call of Duty et Fortnite, autour d'une mécanique originale : **la Seigneurie
 
 ## Droits et licences
 
-Le jeu est la propriété de lenouarrr18-cell (voir [LICENSE](LICENSE)). Il utilise three.js, ws et pg (MIT), postprocessing (zlib) et n8ao (ISC) ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+Le jeu est la propriété de lenouarrr18-cell (voir [LICENSE](LICENSE)). Il utilise three.js, ws et pg (MIT), postprocessing (zlib) et n8ao (ISC) ; le corps des soldats vient des données MakeHuman (CC0) ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 
 ## Architecture
 ```

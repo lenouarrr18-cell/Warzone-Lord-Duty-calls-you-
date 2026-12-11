@@ -1,11 +1,12 @@
 // v0.8 — modèles 3D générés par Blender (tools/blender/*.py), compressés meshopt, chargés en glTF.
+// v1.0 — soldat réaliste : corps et visage MakeHuman (CC0), peau et tissus cuits en textures (tools/blender/human_soldier.py).
 // Si le chargement échoue (vieux navigateur, réseau), le jeu retombe sur les modèles faits en code.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
-const ASSET_VERSION = '9';
+const ASSET_VERSION = '10';
 const lib = { soldier: null, clips: {}, weapons: {}, hands: {}, ready: false };
 export const assets = lib;
 
@@ -57,6 +58,9 @@ const SKIN_PARTS = [
   ['helmet', 'goggles', 'epaulettes'],
   ['helmet', 'goggles', 'epaulettes', 'royal'],
 ];
+// Teintes multipliées à la texture de peau (claire), en espace linéaire.
+const SKIN_TONES = [[1, 1, 1], [0.86, 0.74, 0.64], [0.66, 0.5, 0.38], [0.44, 0.3, 0.21], [0.27, 0.17, 0.12]].map((c) => new THREE.Color(...c));
+const hashName = (s = '') => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
 const ACC = ['helmet', 'goggles', 'beret', 'balaclava', 'plume', 'cape', 'skull', 'epaulettes', 'royal'];
 const WEAPONS = ['rifle', 'smg', 'sniper', 'shotgun', 'pistol', 'rocket'];
 
@@ -65,15 +69,35 @@ export function buildSoldier(color, skin, extras) {
   const root = SkeletonUtils.clone(lib.soldier);
   const group = new THREE.Group();
   group.add(root);
-  const team = new THREE.MeshStandardMaterial({ color, roughness: 0.78 });
-  const teamDark = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.55), roughness: 0.85 });
+  // « Team » : uniforme texturé (camouflage clair) multiplié par la couleur d'équipe ; « TeamGear » : casque uni.
+  const owned = [];
+  const recolor = (m, c, rough) => {
+    const n = m.clone();
+    n.color.set(c);
+    if (rough !== undefined) n.roughness = rough;
+    owned.push(n);
+    return n;
+  };
+  const cache = new Map();
+  const teamCol = new THREE.Color(color);
+  const swap = (m) => {
+    if (!cache.has(m)) {
+      let n = m;
+      if (m.name === 'Team') n = recolor(m, teamCol.clone().lerp(new THREE.Color('#ffffff'), 0.12));
+      else if (m.name === 'TeamGear') n = recolor(m, teamCol.clone().multiplyScalar(0.8), 0.6);
+      else if (m.name === 'TeamDark') n = recolor(m, teamCol.clone().multiplyScalar(0.55));
+      else if (m.name === 'Skin') n = recolor(m, '#ffffff');
+      cache.set(m, n);
+    }
+    return cache.get(m);
+  };
   const wanted = new Set(SKIN_PARTS[skin] ?? SKIN_PARTS[0]);
   root.traverse((o) => {
     if (o.name.startsWith('acc_') && ACC.includes(o.name.slice(4))) o.visible = wanted.has(o.name.slice(4));
     if (!o.isMesh) return;
-    const swap = (m) => (m.name === 'Team' ? team : m.name === 'TeamDark' ? teamDark : m);
     o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
   });
+  const skinMat = owned.find((m) => m.name === 'Skin');
   const bones = {};
   root.traverse((o) => { if (o.isBone) bones[o.name] = o; });
   const socket = root.getObjectByName('gun_socket');
@@ -117,8 +141,14 @@ export function buildSoldier(color, skin, extras) {
   const flinchDir = new THREE.Vector3(0, 1, 0);
   let downed = false;
   let dead = false;
+  const ex = extras(group, color);
   const api = {
-    group, skin, gltf: true, ...extras(group, color),
+    group, skin, gltf: true, ...ex,
+    // Teint de peau stable pour un même pseudo.
+    setName(name) {
+      ex.setName.call(this, name);
+      if (skinMat) skinMat.color.copy(SKIN_TONES[hashName(name) % SKIN_TONES.length]);
+    },
     setWeapon(idx) { gunIdx = idx; guns.forEach((g, i) => { g.visible = i === idx; }); },
     // Position (monde) du bout du canon, pour les traçantes.
     muzzle(out) {
@@ -180,8 +210,7 @@ export function buildSoldier(color, skin, extras) {
     dispose() {
       mixer.stopAllAction();
       mixer.uncacheRoot(root);
-      team.dispose();
-      teamDark.dispose();
+      for (const m of owned) m.dispose();
       this.label.material.map.dispose();
     },
   };
