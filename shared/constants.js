@@ -62,7 +62,7 @@ export const RADAR_COOLDOWN = 20;
 export const RADAR_DURATION = 6;
 
 // v0.4
-export const GAME_TITLE = 'Warzon Lord : Duty calls you';
+export const GAME_TITLE = 'Dekizone: The Final Battle';
 export const GAME_AUTHOR = 'lenouarrr18-cell';
 export const SKINS = [
   { name: 'Standard', icon: '🪖', lvl: 1 },

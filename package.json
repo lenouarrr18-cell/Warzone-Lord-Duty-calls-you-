@@ -1,11 +1,11 @@
 {
-  "name": "warzon-lord",
-  "version": "0.4.0",
+  "name": "dekizone",
+  "version": "0.5.0",
   "private": true,
-  "description": "Warzon Lord : Duty calls you — shooter multijoueur cross-play (PC, Android, iOS) dans le navigateur",
+  "description": "Dekizone: The Final Battle — shooter multijoueur cross-play (PC, Android, iOS) dans le navigateur",
   "type": "module",
   "scripts": {
-    "build": "esbuild client/src/main.js --bundle --format=esm --minify --sourcemap --target=es2020 --legal-comments=eof \"--banner:js=/*! Warzon Lord : Duty calls you - (c) 2026 lenouarrr18-cell. Tous droits reserves. Bibliotheques tierces (three.js, MIT) : voir licences.txt */\" --outfile=client/dist/main.js && cp THIRD_PARTY_NOTICES.md client/licences.txt",
+    "build": "esbuild client/src/main.js --bundle --format=esm --minify --sourcemap --target=es2020 --legal-comments=eof \"--banner:js=/*! Dekizone: The Final Battle - (c) 2026 lenouarrr18-cell. Tous droits reserves. Bibliotheques tierces (three.js, MIT) : voir licences.txt */\" --outfile=client/dist/main.js && cp THIRD_PARTY_NOTICES.md client/licences.txt",
     "dev": "npm run build && node server/index.js",
     "start": "node server/index.js"
   },
@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "esbuild": "^0.28.2",
+    "pg": "^8.23.1",
     "three": "^0.187.0",
     "ws": "^8.23.2"
   },

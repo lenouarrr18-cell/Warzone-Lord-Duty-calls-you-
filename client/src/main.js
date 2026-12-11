@@ -1,4 +1,4 @@
-// Warzon Lord : Duty calls you — client (© 2026 lenouarrr18-cell, tous droits réservés) : boucle de jeu, prédiction locale, interpolation des autres joueurs.
+// Dekizone: The Final Battle — client (© 2026 lenouarrr18-cell, tous droits réservés) : boucle de jeu, prédiction locale, interpolation des autres joueurs.
 import * as THREE from 'three';
 import { getMap } from '../../shared/map.js';
 import * as C from '../../shared/constants.js';
@@ -14,6 +14,7 @@ import { Sfx } from './audio.js';
 import { Effects } from './effects.js';
 import { Profile, XP } from './profile.js';
 import { Daily } from './challenges.js';
+import { levelInfo, dailyList } from '../../shared/progression.js';
 
 const $ = (id) => document.getElementById(id);
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -85,6 +86,10 @@ let mode = 'ffa';
 let myTeam = -1;
 const profile = new Profile();
 const daily = new Daily();
+let token = localStorage.getItem('dz_token');
+let account = null; // profil du compte (venu du serveur) ; null = invité
+let roundXp = 0;
+const myInfo = () => levelInfo(account ? account.xp : profile.xp);
 let skin = Math.max(0, Math.min(C.SKIN_COUNT - 1, Number(localStorage.getItem('lf_skin')) || 0));
 let marks = [];
 let chatOpen = false;
@@ -124,16 +129,26 @@ for (const r of document.querySelectorAll('input[name=mode]')) r.checked = r.val
 const chosenMode = () => document.querySelector('input[name=mode]:checked')?.value || 'coop';
 
 function renderProfile() {
-  const i = profile.info;
+  const i = myInfo();
+  const src = account ?? profile;
   $('pc-level').textContent = i.level;
   $('pc-title').textContent = i.title;
-  $('pc-xp').textContent = `${i.into} / ${i.need} XP · ${profile.kills} éliminations · ${profile.wins} victoires`;
+  $('pc-xp').textContent = `${i.into} / ${i.need} XP · ${src.kills} éliminations · ${src.wins} victoires`;
   $('pc-fill').style.width = `${(i.into / i.need) * 100}%`;
+  // Barre du compte
+  if (account) {
+    $('account-bar').innerHTML = `<span><span class="ok">✓</span> Connecté : <b>${esc(account.name)}</b>${account.rank ? ` · #${account.rank} mondial` : ''}</span><button id="logout" class="ghost">Se déconnecter</button>`;
+    $('logout').onclick = logout;
+  } else {
+    $('account-bar').innerHTML = `<span>Invité · progression sur cet appareil</span><button id="login" class="ghost">Se connecter / Créer un compte</button>`;
+    $('login').onclick = openAuth;
+  }
+  $('name-label').classList.toggle('hidden', !!account);
+  document.querySelector('.pc-save').classList.toggle('hidden', !!account);
 }
-renderProfile();
 
 function renderSkins() {
-  const lvl = profile.info.level;
+  const lvl = myInfo().level;
   if (C.SKINS[skin].lvl > lvl) skin = 0;
   $('skins').innerHTML = C.SKINS.map((k, i) => {
     const locked = k.lvl > lvl;
@@ -146,7 +161,7 @@ $('skins').addEventListener('click', (e) => {
   if (!b) return;
   const i = Number(b.dataset.i);
   const k = C.SKINS[i];
-  if (k.lvl > profile.info.level) { $('skin-name').textContent = `🔒 ${k.name} : débloqué au niveau ${k.lvl}`; return; }
+  if (k.lvl > myInfo().level) { $('skin-name').textContent = `🔒 ${k.name} : débloqué au niveau ${k.lvl}`; return; }
   skin = i;
   localStorage.setItem('lf_skin', skin);
   renderSkins();
@@ -154,8 +169,10 @@ $('skins').addEventListener('click', (e) => {
 
 function renderDaily() {
   daily.load();
-  $('daily-list').innerHTML = daily.list.map((c, i) => {
-    const p = daily.progress[i];
+  const list = account ? dailyList(account.daily.date) : daily.list;
+  const progress = account ? account.daily.progress : daily.progress;
+  $('daily-list').innerHTML = list.map((c, i) => {
+    const p = progress[i];
     const done = p >= c.n;
     return `<div class="dl${done ? ' done' : ''}"><span>${done ? '✅ ' : ''}${esc(c.text)}</span><em>${done ? 'fait' : `${p}/${c.n} · +${c.xp} XP`}</em><div class="bar"><span style="width:${(p / c.n) * 100}%"></span></div></div>`;
   }).join('');
@@ -163,6 +180,157 @@ function renderDaily() {
 
 function renderMenu() { renderProfile(); renderSkins(); renderDaily(); }
 renderMenu();
+
+// ---------- Comptes, classement mondial, amis ----------
+async function api(path, body) {
+  const headers = { 'content-type': 'application/json' };
+  if (token) headers.authorization = `Bearer ${token}`;
+  try {
+    const r = await fetch(path, body ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers });
+    const data = await r.json().catch(() => ({}));
+    return { ok: r.ok, status: r.status, ...data };
+  } catch {
+    return { ok: false, error: 'Pas de connexion au serveur.' };
+  }
+}
+
+async function refreshAccount() {
+  if (!token) { account = null; renderMenu(); return; }
+  const r = await api('/api/me');
+  if (r.ok) account = r.profile;
+  else if (r.status === 401) { token = null; localStorage.removeItem('dz_token'); account = null; }
+  renderMenu();
+  refreshFriendBadge();
+}
+
+function setSession(r) {
+  token = r.token;
+  localStorage.setItem('dz_token', token);
+  account = r.profile;
+  closeModal();
+  refreshAccount();
+}
+
+async function logout() {
+  await api('/api/logout', {});
+  token = null;
+  account = null;
+  localStorage.removeItem('dz_token');
+  renderMenu();
+  $('friend-badge').classList.add('hidden');
+}
+
+function openModal(html) {
+  $('modal-body').innerHTML = html;
+  $('modal').classList.remove('hidden');
+}
+function closeModal() { $('modal').classList.add('hidden'); }
+$('modal-close').addEventListener('click', closeModal);
+$('modal').addEventListener('click', (e) => { if (e.target === $('modal')) closeModal(); });
+
+function openAuth() {
+  openModal(`<h2>Ton compte Dekizone</h2>
+    <p class="hint">Un compte garde ton niveau, tes skins et tes défis sur tous tes appareils, te place dans le classement mondial et te permet d'ajouter des amis.</p>
+    <label>Pseudo<input id="au-name" maxlength="16" autocomplete="username" value="${esc($('name').value)}"></label>
+    <label>Mot de passe<input id="au-pass" type="password" maxlength="100" autocomplete="current-password"></label>
+    <div class="err" id="au-err"></div>
+    <div class="btns"><button id="au-login" class="ghost">Se connecter</button><button id="au-register" class="btn-gold">Créer mon compte</button></div>
+    <p class="hint">Pas d'e-mail demandé : retiens bien ton mot de passe. En créant ton compte, ta progression d'invité est reprise (jusqu'à 20 000 XP).</p>`);
+  const go = async (kind) => {
+    const name = $('au-name').value.trim();
+    const password = $('au-pass').value;
+    $('au-err').textContent = '…';
+    const r = await api(`/api/${kind}`, { name, password, ...(kind === 'register' ? { import: profile.data() } : {}) });
+    if (r.ok && r.token) setSession(r);
+    else $('au-err').textContent = r.error || 'Erreur.';
+  };
+  $('au-login').onclick = () => go('login');
+  $('au-register').onclick = () => go('register');
+  $('au-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') go('login'); });
+}
+
+async function openBoard() {
+  openModal('<h2>🏆 Classement mondial</h2><p class="hint">Chargement…</p>');
+  const r = await api('/api/leaderboard');
+  if (!r.ok) { $('modal-body').innerHTML = `<h2>🏆 Classement mondial</h2><p class="err">${esc(r.error || 'Erreur')}</p>`; return; }
+  const rows = r.list.map((p, i) => `<tr class="${account && p.name === account.name ? 'me' : ''}">
+    <td class="rk">${i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1}</td>
+    <td>${p.online ? '🟢 ' : ''}<em>${p.level}</em> ${esc(p.name)}<br><small class="hint">${esc(p.title)}</small></td>
+    <td>${p.xp.toLocaleString('fr-FR')}</td><td>${p.kills}</td><td>${p.wins}</td></tr>`).join('');
+  $('modal-body').innerHTML = `<h2>🏆 Classement mondial</h2>
+    ${r.list.length ? `<table class="board"><tr><th>#</th><th>Joueur</th><th>XP</th><th>☠</th><th>🏆</th></tr>${rows}</table>` : '<p class="hint">Personne pour l\'instant… sois le premier !</p>'}
+    ${account ? '' : '<p class="hint">Crée un compte pour apparaître dans le classement.</p>'}`;
+}
+
+async function refreshFriendBadge() {
+  if (!account) return;
+  const r = await api('/api/friends');
+  const n = r.ok ? r.requests.length : 0;
+  $('friend-badge').textContent = n;
+  $('friend-badge').classList.toggle('hidden', !n);
+}
+
+async function openFriends() {
+  if (!account) { openAuth(); return; }
+  openModal('<h2>👥 Amis</h2><p class="hint">Chargement…</p>');
+  const r = await api('/api/friends');
+  if (!r.ok) { $('modal-body').innerHTML = `<h2>👥 Amis</h2><p class="err">${esc(r.error || 'Erreur')}</p>`; return; }
+  const status = (f) => {
+    if (!f.mutual) return '⏳ ne t\'a pas encore ajouté en retour';
+    if (f.online) return `🟢 en jeu · salle « ${esc(f.room)} » · ${MODE_LABEL[f.mode] ?? ''}`;
+    return '⚫ hors ligne';
+  };
+  const list = r.list.map((f) => `<div class="fr"><div class="who"><b>${esc(f.name)}</b> <span class="hint">niv. ${f.level}</span><small>${status(f)}</small></div>
+    ${f.online && f.room ? `<button class="btn-gold" data-join="${esc(f.room)}" data-mode="${esc(f.mode)}">Rejoindre</button>` : ''}
+    <button class="ghost" data-del="${esc(f.name)}">✕</button></div>`).join('');
+  const reqs = r.requests.map((n) => `<div class="fr"><div class="who"><b>${esc(n)}</b><small>t'a ajouté en ami</small></div><button class="btn-gold" data-add="${esc(n)}">Ajouter en retour</button></div>`).join('');
+  $('modal-body').innerHTML = `<h2>👥 Amis</h2>
+    <div class="add-row"><input id="fr-name" maxlength="16" placeholder="Pseudo de ton pote"><button id="fr-add" class="btn-gold">Ajouter</button></div>
+    <div class="err" id="fr-err"></div>
+    ${reqs ? `<div class="daily-title">Demandes reçues</div>${reqs}` : ''}
+    ${list || '<p class="hint">Ajoute tes potes avec leur pseudo. Quand vous vous êtes ajoutés tous les deux, tu vois s\'ils jouent et tu peux les rejoindre en un clic.</p>'}`;
+  const add = async (name) => {
+    const res = await api('/api/friends/add', { name });
+    if (res.ok) { openFriends(); refreshFriendBadge(); } else $('fr-err').textContent = res.error || 'Erreur';
+  };
+  $('fr-add').onclick = () => add($('fr-name').value.trim());
+  $('fr-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') add($('fr-name').value.trim()); });
+  $('modal-body').querySelectorAll('[data-add]').forEach((b) => { b.onclick = () => add(b.dataset.add); });
+  $('modal-body').querySelectorAll('[data-del]').forEach((b) => {
+    b.onclick = async () => { await api('/api/friends/remove', { name: b.dataset.del }); openFriends(); };
+  });
+  $('modal-body').querySelectorAll('[data-join]').forEach((b) => {
+    b.onclick = () => {
+      $('room').value = b.dataset.join;
+      for (const radio of document.querySelectorAll('input[name=mode]')) radio.checked = radio.value === b.dataset.mode;
+      closeModal();
+      start();
+    };
+  });
+}
+$('open-board').addEventListener('click', openBoard);
+$('open-friends').addEventListener('click', openFriends);
+refreshAccount();
+setInterval(() => { if (!playing) refreshFriendBadge(); }, 60000);
+
+// Volumes
+const volMusic = Number(localStorage.getItem('dz_music') ?? 0.35);
+const volSfx = Number(localStorage.getItem('dz_sfx') ?? 0.5);
+$('vol-music').value = volMusic;
+$('vol-sfx').value = volSfx;
+sfx.musicVolume = volMusic;
+sfx.volume = volSfx;
+$('vol-music').addEventListener('input', (e) => { const v = Number(e.target.value); sfx.setMusicVolume(v); localStorage.setItem('dz_music', v); });
+$('vol-sfx').addEventListener('input', (e) => { const v = Number(e.target.value); sfx.setVolume(v); localStorage.setItem('dz_sfx', v); });
+// La musique du menu démarre au premier geste (règle des navigateurs).
+const firstGesture = () => {
+  sfx.unlock();
+  if (!playing) sfx.music?.play('menu');
+  window.removeEventListener('pointerdown', firstGesture);
+  window.removeEventListener('keydown', firstGesture);
+};
+window.addEventListener('pointerdown', firstGesture);
+window.addEventListener('keydown', firstGesture);
 
 $('save-code').addEventListener('click', async (e) => {
   const code = profile.exportCode();
@@ -233,6 +401,8 @@ function start() {
 
 function enterGame() {
   playing = true;
+  closeModal();
+  sfx.music?.play('battle');
   input.enabled = true;
   $('menu').classList.add('hidden');
   $('hud').classList.remove('hidden');
@@ -250,6 +420,9 @@ function enterGame() {
 
 function leaveGame(reason) {
   playing = false;
+  sfx.music?.play('menu');
+  sfx.music?.setIntensity(0);
+  refreshAccount();
   input.enabled = false;
   net = null;
   myId = null;
@@ -283,14 +456,27 @@ $('pause-quit').addEventListener('click', (e) => { e.stopPropagation(); net?.clo
 // ---------- Réseau ----------
 function handlers(name) {
   return {
-    open() { net.send({ t: 'join', name, lvl: profile.info.level, skin }); },
-    close(e) { leaveGame(e.code === 4000 ? 'Salle pleine (16 joueurs max).' : 'Déconnecté du serveur.'); },
+    open() { net.send({ t: 'join', name, lvl: profile.info.level, skin, ...(account && token ? { token } : {}) }); },
+    close(e) {
+      if (e.code === 4001) { token = null; account = null; localStorage.removeItem('dz_token'); }
+      leaveGame(e.code === 4000 ? 'Salle pleine (16 joueurs max).' : e.code === 4001 ? 'Session expirée : reconnecte-toi à ton compte.' : 'Déconnecté du serveur.');
+    },
+    xp(m) {
+      // XP calculée par le serveur (compte connecté).
+      account = { ...m.profile, rank: account?.rank };
+      for (const [amount, why] of m.lines) { hud.xp(`+${amount} XP · ${why}`); roundXp += amount; }
+      m.challenges.forEach((c, k) => {
+        roundXp += c.xp;
+        setTimeout(() => { hud.banner(`🎯 DÉFI DU JOUR ACCOMPLI : ${c.text.toUpperCase()}`, 'gold'); hud.xp(`+${c.xp} XP · Défi du jour`); }, 1200 + k * 1500);
+      });
+      if (m.up) setTimeout(() => { hud.banner(`⭐ NIVEAU ${m.up} — ${m.profile.title.toUpperCase()}`, 'gold'); sfx.crown(); }, 900);
+    },
     welcome(m) {
       myId = m.id;
       winTribute = m.win;
       mode = m.mode;
       myTeam = m.team;
-      profile.roundXp = 0;
+      roundXp = 0;
       loadMap(m.map ?? 0);
       enterGame();
       if (mode !== chosenMode()) hud.feed(`Cette salle est en mode ${MODE_LABEL[mode]}`);
@@ -348,8 +534,8 @@ function handlers(name) {
     },
     roster(m) {
       roster.clear();
-      for (const [id, name, color, bot, kills, deaths, tribute, team, level, sk] of m.p) {
-        roster.set(id, { id, name, color, bot: !!bot, kills, deaths, tribute, team, level, skin: sk ?? 0 });
+      for (const [id, name, color, bot, kills, deaths, tribute, team, level, sk, acc] of m.p) {
+        roster.set(id, { id, name, color, bot: !!bot, kills, deaths, tribute, team, level, skin: sk ?? 0, acc: !!acc });
       }
       if (roster.has(myId)) myTeam = roster.get(myId).team;
       for (const [id, r] of remotes) {
@@ -431,7 +617,7 @@ function handlers(name) {
       }
       if (m.k === myId && m.v !== myId) {
         sfx.kill();
-        profile.kills++;
+        if (!account) profile.kills++;
         gainXp(XP.kill, 'Élimination');
         track('kill');
         if (m.head) track('head');
@@ -468,7 +654,8 @@ function handlers(name) {
     win(m) {
       sfx.crown();
       const won = teamMode() ? m.team === myTeam : m.id === myId;
-      if (won) { profile.wins++; gainXp(XP.win, 'Victoire'); track('win'); }
+      if (won && !account) profile.wins++;
+      if (won) { gainXp(XP.win, 'Victoire'); track('win'); }
       gainXp(XP.round, 'Manche jouée');
       track('round');
       let title;
@@ -476,11 +663,15 @@ function handlers(name) {
       else if (mode === 'teams') title = won ? `🏆 VICTOIRE DE L'ÉQUIPE ${C.TEAM_NAMES[m.team].toUpperCase()} !` : `💀 DÉFAITE — L'ÉQUIPE ${C.TEAM_NAMES[m.team].toUpperCase()} GAGNE`;
       else title = won ? '🏆 VICTOIRE ! LA COURONNE EST À TOI' : `🏆 ${m.name} REMPORTE LA COURONNE`;
       hud.banner(title, won ? 'gold big' : 'red big');
-      const i = profile.info;
-      hud.showDeath(title, `+${profile.roundXp} XP cette manche · Niveau ${i.level} ${i.title} (${i.into}/${i.need}) · Nouvelle manche dans ${C.ROUND_END_DELAY} s`);
+      hud.showDeath(title, `Nouvelle manche dans ${C.ROUND_END_DELAY} s`);
+      // Bilan après l'arrivée de l'XP du serveur.
+      setTimeout(() => {
+        const i = myInfo();
+        hud.showDeath(title, `+${roundXp} XP cette manche · Niveau ${i.level} ${i.title} (${i.into}/${i.need}) · Nouvelle manche dans ${C.ROUND_END_DELAY} s`);
+      }, 600);
     },
     round(m) {
-      profile.roundXp = 0;
+      roundXp = 0;
       loadMap(m.map ?? 0);
       hud.feed(`🗺️ Carte : <b>${esc(map.name)}</b>`);
       hud.hideDeath();
@@ -509,6 +700,7 @@ function handlers(name) {
 
 // ---------- Progression & équipe ----------
 function track(ev) {
+  if (account) return; // avec un compte, le serveur compte les défis
   for (const c of daily.track(ev)) {
     setTimeout(() => {
       hud.banner(`🎯 DÉFI DU JOUR ACCOMPLI : ${c.text.toUpperCase()}`, 'gold');
@@ -518,6 +710,8 @@ function track(ev) {
 }
 
 function gainXp(amount, why) {
+  if (account) return; // avec un compte, le serveur donne l'XP
+  roundXp += amount;
   const up = profile.add(amount);
   hud.xp(`+${amount} XP · ${why}`);
   if (up) {
@@ -697,6 +891,16 @@ function updateRemotes(dt) {
     r.lastPos.copy(r.pos);
     r.pos.set(s.x, s.y, s.z);
     const speed = dt > 0 ? Math.hypot(r.pos.x - r.lastPos.x, r.pos.z - r.lastPos.z) / dt : 0;
+    // Bruits de pas des autres joueurs (gauche/droite selon leur position).
+    if (r.alive && speed > 2.5 && speed < 15) {
+      r.stepAcc = (r.stepAcc ?? 0) + dt * speed;
+      if (r.stepAcc > 2.3) {
+        r.stepAcc = 0;
+        const dx = r.pos.x - me.x, dz = r.pos.z - me.z;
+        const d = Math.hypot(dx, dz) || 1;
+        if (d < 30) sfx.step(d, (dx * Math.cos(me.yaw) - dz * Math.sin(me.yaw)) / d);
+      }
+    }
     const g = r.model.group;
     g.position.copy(r.pos);
     g.rotation.y = s.yaw;
@@ -794,6 +998,10 @@ function update(dt) {
     const px = me.x, pz = me.z;
     stepPhysics(me, map.boxes, dt, mx, mz, inp.jump);
     me.speed = Math.hypot(me.x - px, me.z - pz) / dt;
+    if (me.onGround && me.speed > 2.5) {
+      me.stepAcc = (me.stepAcc ?? 0) + dt * me.speed;
+      if (me.stepAcc > 2.4) { me.stepAcc = 0; sfx.step(0, 0, true); }
+    }
 
     // Armes
     if (inp.weapon >= 0 && inp.weapon < WEAPON_ORDER.length) setWeapon(WEAPON_ORDER[inp.weapon]);
@@ -859,6 +1067,7 @@ function update(dt) {
 
   updateRemotes(dt);
   world.update(dt, game, colorOf, camera);
+  if (playing) sfx.music?.setIntensity(Math.max(game.ct ? 1 : 0, isLord() ? 0.8 : 0, game.cp * 0.7, me.alive && me.hp < 35 ? 0.6 : 0));
   fx.update(dt);
   if (playing) {
     hud.update(dt, {

@@ -77,7 +77,7 @@ export class Hud {
       this.el.leaderboard.innerHTML = `<div class="lb-title">${teamMode ? `TRIBUT D'ÉQUIPE · ${winTribute} pour gagner` : `TRIBUT · ${winTribute} pour gagner`}</div>` + top.map((p) => `
         <div class="lb-row${p.id === myId ? ' me' : ''}">
           <span class="dot" style="background:${p.color}"></span>
-          <span class="lb-name">${p.id === game.l ? '👑 ' : ''}${p.bot ? '' : `<em>${p.level}</em> `}${esc(p.name)}${p.bot ? ' <i>bot</i>' : ''}</span>
+          <span class="lb-name">${p.id === game.l ? '👑 ' : ''}${p.bot ? '' : `<em>${p.level}</em> `}${esc(p.name)}${p.acc ? ' <span class="acc-tag">✓</span>' : ''}${p.bot ? ' <i>bot</i>' : ''}</span>
           <span class="lb-bar"><span style="width:${Math.min(100, (p.tribute / (teamMode ? winTribute / 3 : winTribute)) * 100)}%;background:${p.color}"></span></span>
           <span class="lb-val">${p.tribute}</span>
         </div>`).join('');
@@ -89,7 +89,7 @@ export class Hud {
       const sbKey = sorted.map((p) => `${p.id}:${p.kills}:${p.deaths}:${p.tribute}`).join('|');
       this.set('sb', sbKey, () => {
         this.el.scoreBody.innerHTML = sorted.map((p) => `
-          <tr class="${p.id === myId ? 'me' : ''}"><td><span class="dot" style="background:${p.color}"></span>${p.id === game.l ? '👑 ' : ''}${p.bot ? '' : `<em>${p.level}</em> `}${esc(p.name)}${p.bot ? ' <i>bot</i>' : ''}${teamMode ? ` <i>${esc(teamNames[p.team])}</i>` : ''}</td>
+          <tr class="${p.id === myId ? 'me' : ''}"><td><span class="dot" style="background:${p.color}"></span>${p.id === game.l ? '👑 ' : ''}${p.bot ? '' : `<em>${p.level}</em> `}${esc(p.name)}${p.acc ? ' <span class="acc-tag">✓</span>' : ''}${p.bot ? ' <i>bot</i>' : ''}${teamMode ? ` <i>${esc(teamNames[p.team])}</i>` : ''}</td>
           <td>${p.kills}</td><td>${p.deaths}</td><td>${p.tribute}</td></tr>`).join('');
       });
     }

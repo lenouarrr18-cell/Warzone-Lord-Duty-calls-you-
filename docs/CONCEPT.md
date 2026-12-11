@@ -1,4 +1,4 @@
-# Warzon Lord : Duty calls you — Dossier de concept (nom de travail initial : LORDFALL)
+# Dekizone: The Final Battle — Dossier de concept (nom de travail initial : LORDFALL)
 
 > Nom de code provisoire. Shooter multijoueur cross-play **PC / Android / iOS**,
 > dans la famille des Call of Duty et Fortnite, avec une mécanique centrale qui lui est propre.

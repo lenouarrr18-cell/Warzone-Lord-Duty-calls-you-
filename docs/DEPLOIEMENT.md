@@ -1,4 +1,4 @@
-# Mettre Warzon Lord en ligne (gratuit) et jouer avec ses potes
+# Mettre Dekizone en ligne (gratuit) et jouer avec ses potes
 
 ## Option 1 — En ligne pour tout le monde : Render (gratuit, ~10 minutes)
 
@@ -38,3 +38,21 @@ Le jeu s'ouvre alors en plein écran, en paysage, avec son icône.
 Le champ **Salle** du menu fonctionne comme un code de groupe : tous ceux qui tapent le même nom
 (ex. `lesfrerots`) jouent ensemble. Le lien d'invitation contient déjà la salle.
 Jusqu'à 16 joueurs par salle ; s'il y a moins de 6 joueurs, des bots complètent.
+
+## Comptes joueurs : brancher une base de données gratuite (v0.5)
+
+Sans base de données, les comptes marchent mais **sont effacés à chaque redémarrage** du serveur
+gratuit de Render (il s'endort après 15 min sans joueur). Pour les garder pour toujours :
+
+1. Va sur **https://neon.tech** → *Sign up* (gratuit, pas de carte bancaire).
+2. Crée un projet (nom : `dekizone`, région : **Europe (Frankfurt)** pour être près du serveur).
+3. Sur la page du projet, clique **Connect** et copie la **connection string**. Elle ressemble à :
+   `postgresql://utilisateur:motdepasse@ep-xxxx.eu-central-1.aws.neon.tech/neondb?sslmode=require`
+   ⚠️ C'est un secret : ne la partage pas et ne la mets pas dans le code.
+4. Sur **Render** → ton service → **Environment** → *Add Environment Variable* :
+   - Key : `DATABASE_URL`
+   - Value : la connection string copiée
+5. *Save changes* : Render redémarre le serveur. Dans les **Logs**, tu dois voir
+   `Comptes : stockage postgres`. Les tables sont créées toutes seules.
+
+C'est tout : les comptes, le classement mondial et les amis sont maintenant permanents.

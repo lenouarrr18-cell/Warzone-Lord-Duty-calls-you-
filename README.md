@@ -1,4 +1,4 @@
-# Warzon Lord : Duty calls you — *Prends le trône. Garde-le.*
+# Dekizone: The Final Battle — *Prends le trône. Garde-le.*
 
 > © 2026 lenouarrr18-cell — Tous droits réservés. Jeu créé et détenu par lenouarrr18-cell. Voir [LICENSE](LICENSE).
 
@@ -41,13 +41,22 @@ de Call of Duty et Fortnite, autour d'une mécanique originale : **la Seigneurie
 - **Communication rapide** : `C` (ou 💬) pour 6 messages prédéfinis, `B` (ou 📍) pour poser un repère visible par l'équipe.
 - **Progression** : XP (élimination, tête, régicide, couronne, victoire), niveaux et titres de Recrue à Roi, niveau affiché à côté du nom, bilan d'XP en fin de manche. Sauvegardé dans le navigateur.
 
-## Nouveautés v0.4 — « Warzon Lord »
+## Nouveautés v0.4 — « Dekizone »
 
-- **Nouveau nom** : *Warzon Lord : Duty calls you*, avec la mention de droits de l'auteur dans le jeu, le code et le fichier [LICENSE](LICENSE).
+- **Nouveau nom** : *Dekizone: The Final Battle*, avec la mention de droits de l'auteur dans le jeu, le code et le fichier [LICENSE](LICENSE).
 - **2e carte : Citadelle des Neiges** (neige qui tombe, ville plus dense, plus de couverts). Les cartes changent à chaque manche.
 - **8 skins** à débloquer avec le niveau : Béret (2), Cagoule (4), Plumet (6), Cape (10), Crâne (15), Épaulettes d'or (20), Armure royale (30). Tout le monde voit ton skin.
 - **Défis du jour** : 3 défis par jour, les mêmes pour tous, qui rapportent de l'XP en plus.
 - **Code de sauvegarde** : copie ton code et colle-le sur un autre appareil pour retrouver ta progression.
+
+## Nouveautés v0.5 — « Dekizone: The Final Battle »
+
+- **Nouveau nom** : *Dekizone: The Final Battle*.
+- **Comptes joueurs** (pseudo + mot de passe, sans e-mail) : niveau, skins et défis gardés sur tous les appareils. L'XP des comptes est calculée **par le serveur** (impossible de tricher en modifiant son navigateur). Mots de passe chiffrés (scrypt), limite d'essais contre le piratage.
+- **Classement mondial** des 50 meilleurs joueurs.
+- **Amis** : ajoute tes potes par pseudo ; quand vous vous êtes ajoutés tous les deux, tu vois s'ils jouent et tu les **rejoins en un clic**.
+- **Musique** générée en direct (thème du menu, musique de bataille qui s'intensifie au trône) et **bruits de pas** à gauche/droite pour entendre les ennemis approcher. Réglages de volume au menu.
+- Base de données : PostgreSQL via la variable `DATABASE_URL` (voir [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md)), sinon fichier temporaire.
 
 ## Droits et licences
 

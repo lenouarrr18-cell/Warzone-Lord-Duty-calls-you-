@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <title>Warzon Lord : Duty calls you</title>
+  <title>Dekizone: The Final Battle</title>
   <meta name="description" content="Prends le trône. Garde-le. Shooter multijoueur gratuit sur PC, Android et iPhone.">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#14161a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Warzon Lord">
+  <meta name="apple-mobile-web-app-title" content="Dekizone">
   <meta name="author" content="lenouarrr18-cell">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
@@ -85,9 +85,10 @@
 
   <div id="menu">
     <div class="menu-card">
-      <h1>WARZON LORD</h1>
-      <p class="subtitle">DUTY CALLS YOU</p>
+      <h1>DEKIZONE</h1>
+      <p class="subtitle">THE FINAL BATTLE</p>
       <p class="tag">Prends le trône. Garde-le.</p>
+      <div id="account-bar"></div>
       <div id="profile-card">
         <div class="pc-top"><span id="pc-level">1</span><div><b id="pc-title">Recrue</b><small id="pc-xp">0 / 300 XP</small></div></div>
         <div class="pc-bar"><span id="pc-fill"></span></div>
@@ -99,9 +100,15 @@
         <div class="daily-title">🎯 Défis du jour</div>
         <div id="daily-list"></div>
       </div>
-      <label>Ton nom de guerre<input id="name" maxlength="16" autocomplete="off"></label>
+      <div class="menu-row">
+        <button id="open-board" class="ghost">🏆 Classement mondial</button>
+        <button id="open-friends" class="ghost">👥 Amis <span id="friend-badge" class="badge hidden"></span></button>
+      </div>
+      <label id="name-label">Ton nom de guerre<input id="name" maxlength="16" autocomplete="off"></label>
       <label>Salle — mets le même nom que tes potes<input id="room" maxlength="20" autocomplete="off"></label>
       <label class="row">Sensibilité <input id="sens" type="range" min="0.2" max="3" step="0.1"></label>
+      <label class="row">Musique 🎵 <input id="vol-music" type="range" min="0" max="1" step="0.05"></label>
+      <label class="row">Effets 🔊 <input id="vol-sfx" type="range" min="0" max="1" step="0.05"></label>
       <fieldset id="modes">
         <legend>Mode (choisi par le premier qui crée la salle)</legend>
         <label class="mode"><input type="radio" name="mode" value="coop"><span><b>🤝 Potes contre bots</b><small>Toute la bande dans la même équipe</small></span></label>
@@ -124,7 +131,7 @@
           Seigneur : ☄ frappe royale là où tu vises · 📡 radar. Une aide à la visée t'aide au tactile.</p>
         <p><b>Astuce iPhone/Android :</b> « Partager → Sur l'écran d'accueil » pour jouer en plein écran comme une vraie appli.</p>
       </details>
-      <p class="copyright">© 2026 lenouarrr18-cell — <i>Warzon Lord : Duty calls you</i>. Tous droits réservés.<br>Jeu créé et détenu par lenouarrr18-cell. Reproduction ou redistribution interdite sans autorisation. · <a href="licences.txt" target="_blank">Licences tierces</a></p>
+      <p class="copyright">© 2026 lenouarrr18-cell — <i>Dekizone: The Final Battle</i>. Tous droits réservés.<br>Jeu créé et détenu par lenouarrr18-cell. Reproduction ou redistribution interdite sans autorisation. · <a href="licences.txt" target="_blank">Licences tierces</a></p>
     </div>
   </div>
 
@@ -139,5 +146,11 @@
 
   <script type="module" src="dist/main.js"></script>
 <div id="chat-menu" class="hidden"></div>
+<div id="modal" class="hidden">
+  <div class="modal-card">
+    <button id="modal-close" aria-label="Fermer">✕</button>
+    <div id="modal-body"></div>
+  </div>
+</div>
 </body>
 </html>

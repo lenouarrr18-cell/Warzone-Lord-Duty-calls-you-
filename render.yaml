@@ -8,3 +8,8 @@ services:
     buildCommand: npm install && npm run build
     startCommand: npm start
     healthCheckPath: /health
+    envVars:
+      # Adresse de la base PostgreSQL des comptes (ex. Neon gratuit) — à remplir dans Render.
+      # Sans elle, les comptes sont effacés à chaque redémarrage du serveur.
+      - key: DATABASE_URL
+        sync: false

@@ -4,6 +4,7 @@ import * as C from '../shared/constants.js';
 import { WEAPONS, WEAPON_ORDER, damageAt } from '../shared/weapons.js';
 import { raycastBoxes, rayGround, rayPlayer, stepProjectile, surfaceHeight } from '../shared/physics.js';
 import { BotBrain } from './bot.js';
+import { levelInfo } from '../shared/progression.js';
 
 const COLORS = [
   '#e74c3c', '#3498db', '#2ecc71', '#f1c40f', '#9b59b6', '#e67e22', '#1abc9c', '#ff6b9d',
@@ -103,9 +104,10 @@ export class Room {
     return p;
   }
 
-  addHuman(ws, rawName, rawLevel, rawSkin) {
-    const level = Math.max(0, Math.min(99, Math.floor(Number(rawLevel) || 0)));
-    const p = this.makePlayer(sanitizeName(rawName), false, ws, this.humanTeam(), level);
+  addHuman(ws, rawName, rawLevel, rawSkin, account = null) {
+    const level = account ? levelInfo(account.xp).level : Math.max(0, Math.min(99, Math.floor(Number(rawLevel) || 0)));
+    const p = this.makePlayer(account ? account.name : sanitizeName(rawName), false, ws, this.humanTeam(), level);
+    p.account = account;
     p.skin = Math.max(0, Math.min(C.SKIN_COUNT - 1, Math.floor(Number(rawSkin) || 0)));
     this.send(p, {
       t: 'welcome', id: p.id, room: this.name, st: now(), mode: this.mode, team: p.team, map: this.mapId,
@@ -202,7 +204,7 @@ export class Room {
       case 'say': return this.onSay(p, msg);
       case 'mark': return this.onMark(p, msg);
       case 'lvl':
-        if (msg.lvl > p.level && msg.lvl <= Math.min(99, p.level + 1)) { p.level = msg.lvl; this.broadcastRoster(); }
+        if (!p.account && msg.lvl > p.level && msg.lvl <= Math.min(99, p.level + 1)) { p.level = msg.lvl; this.broadcastRoster(); }
         return;
       case 'power':
         if (Number.isFinite(msg.x) && Number.isFinite(msg.z)) this.usePower(p, msg.p, msg.x, msg.z);
@@ -345,6 +347,14 @@ export class Room {
       this.capProgress = 0;
     }
     this.broadcast({ t: 'kill', k: killer.id, v: victim.id, head: head ? 1 : 0, reg: regicide ? 1 : 0, c: cause });
+    if (!self && killer.account) {
+      const ev = [['kill', 'Élimination']];
+      if (head) ev.push(['head', 'Tir à la tête']);
+      if (regicide) ev.push(['regicide', 'Régicide']);
+      if (cause === 'nade' || cause === 'strike') ev.push([cause, '']);
+      else if (killer.weapon === 'sniper' || killer.weapon === 'smg') ev.push([killer.weapon, '']);
+      this.reward(killer, ev);
+    }
     this.broadcastRoster();
     this.checkWin(killer);
   }
@@ -448,7 +458,21 @@ export class Room {
     this.phase = 'end';
     this.endAt = now() + C.ROUND_END_DELAY * 1000;
     this.broadcast({ t: 'win', id: p.id, name: p.name, team: p.team });
+    for (const q of this.players.values()) {
+      if (!q.account) continue;
+      const won = this.teamMode ? q.team === p.team : q === p;
+      this.reward(q, won ? [['win', 'Victoire'], ['round', 'Manche jouée']] : [['round', 'Manche jouée']]);
+    }
     this.broadcastRoster();
+  }
+
+  // XP des joueurs connectés à un compte : calculée ici, jamais par le client.
+  reward(p, events) {
+    if (!p.account || !this.accounts) return;
+    const msg = this.accounts.reward(p.account, events);
+    if (!msg) return;
+    this.send(p, msg);
+    if (msg.up) { p.level = msg.up; this.broadcastRoster(); }
   }
 
   // ---------- Communication ----------
@@ -531,6 +555,7 @@ export class Room {
           p.strikeReady = now() + 3000;
           p.radarReady = now();
           this.broadcast({ t: 'crown', id: p.id, name: p.name, team: p.team });
+          this.reward(p, [['crown', 'Couronné']]);
         }
       }
     } else if (inZone.length === 0) {
@@ -590,7 +615,7 @@ export class Room {
 
   broadcastRoster() {
     this.rosterTimer = 0;
-    const list = [...this.players.values()].map((p) => [p.id, p.name, p.color, p.isBot ? 1 : 0, p.kills, p.deaths, Math.floor(p.tribute), p.team, p.level, p.skin ?? 0]);
+    const list = [...this.players.values()].map((p) => [p.id, p.name, p.color, p.isBot ? 1 : 0, p.kills, p.deaths, Math.floor(p.tribute), p.team, p.level, p.skin ?? 0, p.account ? 1 : 0]);
     this.broadcast({ t: 'roster', p: list });
   }
 

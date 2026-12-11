@@ -256,3 +256,46 @@ body.touch #daily .dl { font-size: 12px; padding: 2px 0; }
 .skin { width: 36px; height: 36px; font-size: 17px; }
 #skins { gap: 5px; }
 .copyright a { color: #cfc6b0; }
+
+/* ---------- v0.5 : comptes, classement, amis ---------- */
+#account-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 13px; color: #cfc6b0; }
+#account-bar b { color: #fff; }
+#account-bar .ok { color: #4cd964; font-weight: 900; }
+#account-bar button { width: auto; margin: 0; padding: 7px 12px; font-size: 12px; flex: none; }
+.menu-row { display: flex; gap: 8px; margin-bottom: 14px; }
+.menu-row .ghost { margin: 0; font-size: 14px; padding: 10px 6px; }
+.badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: #e74c3c; color: #fff; font-size: 11px; font-weight: 900; line-height: 18px; }
+#modal { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,0.6); display: flex; align-items: flex-start; justify-content: center; padding: 16px; overflow-y: auto; }
+#modal.hidden { display: none; }
+.modal-card { position: relative; margin: auto; width: min(460px, 100%); background: #1a1d22; border: 1px solid #5a4a1e; border-radius: 16px; padding: 18px; }
+.modal-card h2 { margin: 0 0 12px; font-size: 20px; color: var(--gold); }
+#modal-close { position: absolute; right: 10px; top: 10px; width: 34px; height: 34px; border-radius: 50%; background: rgba(255,255,255,0.08); color: #fff; font-size: 16px; padding: 0; min-height: 0; }
+.modal-card input { width: 100%; box-sizing: border-box; padding: 11px 12px; border-radius: 10px; border: 1px solid #3a3f48; background: #0f1114; color: #fff; font-size: 16px; margin: 4px 0 10px; }
+.modal-card label { display: block; font-size: 12px; color: #b8b2a3; text-transform: uppercase; letter-spacing: 1px; }
+.modal-card .err { color: #ff8a7a; min-height: 18px; font-size: 13px; margin: 4px 0; }
+.modal-card .hint { color: #a9a290; font-size: 12px; line-height: 1.5; }
+.modal-card .btns { display: flex; gap: 8px; }
+.modal-card .btns button { flex: 1; }
+.btn-gold { padding: 12px; border-radius: 10px; background: linear-gradient(#ffe37a, #d49a1f); color: #1a1305; font-weight: 900; font-size: 15px; border: 0; cursor: pointer; }
+.board { width: 100%; border-collapse: collapse; font-size: 13px; }
+.board th { text-align: left; color: #a9a290; font-weight: 600; font-size: 11px; text-transform: uppercase; padding: 4px; }
+.board td { padding: 6px 4px; border-top: 1px solid rgba(255,255,255,0.06); }
+.board tr.me td { background: rgba(245,197,66,0.12); }
+.board .rk { width: 28px; font-weight: 900; color: var(--gold); }
+.board em { font-style: normal; font-size: 10px; font-weight: 900; background: var(--gold); color: #1a1305; border-radius: 4px; padding: 0 4px; }
+.fr { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid rgba(255,255,255,0.06); font-size: 14px; }
+.fr .who { flex: 1; min-width: 0; }
+.fr small { display: block; color: #a9a290; font-size: 12px; }
+.fr button { width: auto; margin: 0; padding: 7px 10px; font-size: 12px; flex: none; }
+.add-row { display: flex; gap: 8px; }
+.add-row input { margin: 0; }
+.add-row button { flex: none; width: auto; padding: 0 14px; }
+.acc-tag { color: #4cd964; font-weight: 900; font-size: 11px; }
+.modal-card input { user-select: text; -webkit-user-select: text; } #modal { touch-action: auto; }
+.badge.hidden { display: none; }
+.modal-card .btns .ghost { margin-top: 0; }
+/* Boutons 💬 et 📍 sous le bouton menu (évite l'encoche et le score d'équipe). */
+#t-chat { left: max(10px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + 54px); }
+#t-mark { left: max(10px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + 104px); }
+body.touch #throne-label { max-width: 46vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.touch #killfeed { left: calc(max(10px, env(safe-area-inset-left)) + 54px); }

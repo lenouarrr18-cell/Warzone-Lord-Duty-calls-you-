@@ -1,10 +1,12 @@
-// Serveur Warzon Lord : Duty calls you : sert le jeu (fichiers statiques) et gère les parties en WebSocket.
+// Serveur Dekizone: The Final Battle (© 2026 lenouarrr18-cell) : sert le jeu (fichiers statiques) et gère les parties en WebSocket.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Room } from './room.js';
+import { openStore } from './store.js';
+import { Accounts } from './accounts.js';
 import { TICK_RATE, MAX_HUMANS_PER_ROOM } from '../shared/constants.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -24,12 +26,19 @@ const MIME = {
 };
 
 const rooms = new Map();
+const store = await openStore();
+const accounts = new Accounts(store);
+console.log(`Comptes : stockage ${store.kind}${store.kind === 'fichier' ? ' (temporaire : ajoute DATABASE_URL pour une base permanente)' : ''}`);
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/health') {
     res.writeHead(200, { 'content-type': 'text/plain' });
     res.end('ok');
+    return;
+  }
+  if (url.pathname.startsWith('/api/') && url.pathname !== '/api/rooms') {
+    accounts.handle(req, res, url);
     return;
   }
   if (url.pathname === '/api/rooms') {
@@ -64,23 +73,44 @@ wss.on('connection', (ws, req) => {
   const url = new URL(req.url, 'http://localhost');
   const name = roomName(url.searchParams.get('room'));
   let room = rooms.get(name);
-  if (!room) { room = new Room(name, url.searchParams.get('mode')); rooms.set(name, room); }
+  if (!room) { room = new Room(name, url.searchParams.get('mode')); room.accounts = accounts; rooms.set(name, room); }
   if (room.humanCount() >= MAX_HUMANS_PER_ROOM) {
     ws.close(4000, 'Salle pleine');
     return;
   }
   let player = null;
-  ws.on('message', (data) => {
+  let joining = false;
+  let closed = false;
+  ws.on('message', async (data) => {
     let msg;
     try { msg = JSON.parse(data); } catch { return; }
     if (!msg || typeof msg !== 'object') return;
     if (!player) {
-      if (msg.t === 'join') player = room.addHuman(ws, msg.name, msg.lvl, msg.skin);
+      if (msg.t !== 'join' || joining) return;
+      joining = true;
+      let acc = null;
+      if (msg.token) {
+        try { acc = await accounts.fromToken(msg.token); } catch (e) { console.error('Session', e.message); }
+        if (!acc) { ws.close(4001, 'Session expirée'); return; }
+      }
+      if (closed) return;
+      if (!rooms.has(room.name)) rooms.set(room.name, room);
+      if (acc) {
+        const live = accounts.attach(acc, room.name, room.mode);
+        player = room.addHuman(ws, live.name, 0, accounts.skinFor(live, msg.skin), live);
+      } else {
+        player = room.addHuman(ws, msg.name, msg.lvl, msg.skin);
+      }
       return;
     }
     room.onMessage(player, msg);
   });
-  ws.on('close', () => { if (player) room.removePlayer(player.id); });
+  ws.on('close', () => {
+    closed = true;
+    if (!player) return;
+    room.removePlayer(player.id);
+    if (player.account) accounts.detach(player.account);
+  });
   ws.on('error', () => {});
 });
 
@@ -99,5 +129,5 @@ setInterval(() => {
 }, 1000 / TICK_RATE);
 
 server.listen(PORT, () => {
-  console.log(`Warzon Lord en ligne sur http://localhost:${PORT}`);
+  console.log(`Dekizone en ligne sur http://localhost:${PORT}`);
 });
