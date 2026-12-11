@@ -34,7 +34,8 @@ export const BOT_DAMAGE_MULT = 0.5;
 export const BOT_MAX_RANGE = 65;
 
 // Modes de jeu
-export const MODES = ['coop', 'teams', 'ffa', 'br'];
+export const MODES = ['coop', 'teams', 'ffa', 'br', 'brsquad', 'duel'];
+export const BR_MODES = ['br', 'brsquad'];
 export const TEAM_NAMES = ['Or', 'Sang'];
 export const TEAM_COLORS = ['#f5c542', '#e74c3c'];
 export const WIN_TRIBUTE_TEAM = 300;
@@ -89,6 +90,29 @@ export const BR_PHASES = [
   { wait: 6, shrink: 12, r: 0, dps: 25 },
 ];
 export const LOOT_COUNT = 48;
-export const LOOT_KINDS = ['rifle', 'sniper', 'med', 'nade'];
+export const LOOT_KINDS = ['rifle', 'sniper', 'smg', 'shotgun', 'rocket', 'med', 'nade', 'armor'];
 export const MED_HEAL = 50;
 export const NADE_MAX = 4;
+
+// v0.7 — Escouades, armure, salons privés, duel classé
+export const ARMOR_MAX = 100;
+export const ARMOR_PICK = 50;           // armure par gilet ramassé
+export const ARMOR_ABSORB = 0.66;       // part des dégâts encaissée par l'armure
+export const SQUAD_NAMES = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Écho'];
+export const SQUAD_COLORS = ['#3fd0ff', '#ff9f1a', '#b56cff', '#5be36b', '#ff5c8a'];
+export const SQUAD_SIZES = [2, 3, 4];
+export const squadCount = (size) => (size === 2 ? 5 : size === 3 ? 4 : 3);
+export const DOWN_BLEED = 4;            // PV perdus par seconde à terre (100 PV → 25 s)
+export const REVIVE_TIME = 4;           // s à côté d'un coéquipier à terre pour le relever
+export const REVIVE_RADIUS = 1.9;
+export const REVIVE_HP = 30;
+export const DOWN_SPEED = 1.6;
+export const DOWN_EYE = 0.7;
+export const WIN_TRIBUTE_DUEL = 100;
+export const DUEL_MAX_HUMANS = 4;
+export const ROCKET_SPEED = 42;
+export const ROCKET_RADIUS = 4.5;
+export const ROCKET_DAMAGE = 115;
+// Réglages des salons privés : nombre de bots (index 0..3).
+export const BOT_LEVELS = ['Aucun', 'Peu', 'Normal', 'Beaucoup'];
+export const BOT_SCALE = [0, 0.5, 1, 1.5];

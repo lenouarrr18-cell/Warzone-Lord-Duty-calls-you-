@@ -1,11 +1,12 @@
 // Une salle de jeu : le serveur est l'autorité sur les dégâts, les morts, le trône et le score.
+// v0.7 : salons privés (lobby + chef de salon), escouades (à terre / relever), armure, nouvelles armes, duel classé.
 import { getMap, MAPS, FORT_HALF } from '../shared/map.js';
 import * as C from '../shared/constants.js';
-import { WEAPONS, WEAPON_ORDER, damageAt } from '../shared/weapons.js';
+import { WEAPONS, WEAPON_ORDER, CLASSIC_LOADOUT, damageAt } from '../shared/weapons.js';
 import { raycastBoxes, rayGround, rayPlayer, stepProjectile, surfaceHeight } from '../shared/physics.js';
 import { BotBrain } from './bot.js';
 import { BattleRoyale } from './battleroyale.js';
-import { levelInfo } from '../shared/progression.js';
+import { levelInfo, eloDelta, RATING_START } from '../shared/progression.js';
 
 const COLORS = [
   '#e74c3c', '#3498db', '#2ecc71', '#f1c40f', '#9b59b6', '#e67e22', '#1abc9c', '#ff6b9d',
@@ -15,16 +16,25 @@ const COLORS = [
 const BOT_NAMES = [
   'Baron Rouge', 'Le Corbeau', 'Sire Mortier', 'Duchesse Kalash', 'Grognard',
   'Comte Shrapnel', 'Marquis Bazooka', 'Vicomte Ricochet', 'Dame Grenade', 'Chevalier Tonnerre',
+  'Capitaine Fumée', 'Lady Gâchette', 'Sergent Béton', 'Prince Obus', 'Major Tempête',
 ];
 const TEAM_PALETTES = [
   ['#f5c542', '#e8a317', '#ffd76a', '#d4a93a', '#f0b429', '#ffe08a', '#c99a2e', '#ffcf4d', '#e6c35c', '#b8860b', '#fff0a8', '#daa520'],
   ['#e74c3c', '#c0392b', '#ff6b6b', '#d35454', '#a93226', '#ff8a80', '#b03a2e', '#e55039', '#ff4757', '#c44569', '#ff9f9f', '#8e1b1b'],
 ];
+// Variantes claires / foncées de la couleur de chaque escouade.
+function shade(hex, k) {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => Math.round(k >= 0 ? c + (255 - c) * k : c * (1 + k)));
+  return `#${ch.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+}
+const SQUAD_PALETTES = C.SQUAD_COLORS.map((c) => [c, shade(c, -0.25), shade(c, 0.35), shade(c, -0.45), shade(c, 0.55), shade(c, 0.15)]);
 let nextId = 1;
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const now = () => performance.now();
+const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
 
 export function sanitizeName(name) {
   const s = String(name ?? '').replace(/[<>&"'`\u0000-\u001f]/g, '').trim().slice(0, 16);
@@ -32,10 +42,11 @@ export function sanitizeName(name) {
 }
 
 export class Room {
-  constructor(name, mode = 'ffa') {
+  constructor(name, mode = 'ffa', opts = {}) {
     this.name = name;
-    this.mode = C.MODES.includes(mode) ? mode : 'ffa';
-    this.teamMode = this.mode === 'coop' || this.mode === 'teams';
+    this.private = !!opts.private;
+    this.hostId = null;
+    this.cfg = { bots: 2, map: -1, squad: 3 };
     this.mapId = 0;
     this.map = getMap(0);
     this.players = new Map();
@@ -43,15 +54,34 @@ export class Room {
     this.capper = null;
     this.capProgress = 0;
     this.contested = false;
-    this.phase = 'play';
+    this.phase = this.private ? 'lobby' : 'play';
     this.endAt = 0;
     this.emptySince = now();
     this.rosterTimer = 0;
     this.nades = [];
     this.shells = [];
+    this.rockets = [];
     this.nadeId = 1;
-    this.br = this.mode === 'br' ? new BattleRoyale(this) : null;
+    this.applyMode(mode);
   }
+
+  applyMode(mode) {
+    this.mode = C.MODES.includes(mode) ? mode : 'ffa';
+    this.squads = this.mode === 'brsquad';
+    this.duel = this.mode === 'duel';
+    this.teamMode = ['coop', 'teams', 'duel', 'brsquad'].includes(this.mode);
+    this.br = C.BR_MODES.includes(this.mode) ? new BattleRoyale(this) : null;
+  }
+
+  winTarget() {
+    if (this.br) return 10;
+    if (this.duel) return C.WIN_TRIBUTE_DUEL;
+    return this.teamMode ? C.WIN_TRIBUTE_TEAM : C.WIN_TRIBUTE;
+  }
+
+  squadSize() { return this.private ? this.cfg.squad : 3; }
+  teamCount() { return this.squads ? C.squadCount(this.squadSize()) : this.teamMode ? 2 : 0; }
+  botScale() { return this.private ? C.BOT_SCALE[this.cfg.bots] : 1; }
 
   humanCount() {
     let n = 0;
@@ -61,7 +91,7 @@ export class Room {
 
   pickColor(team) {
     const used = new Set([...this.players.values()].map((p) => p.color));
-    const pal = team >= 0 ? TEAM_PALETTES[team] : COLORS;
+    const pal = this.squads && team >= 0 ? SQUAD_PALETTES[team % SQUAD_PALETTES.length] : team >= 0 ? TEAM_PALETTES[team] : COLORS;
     return pal.find((c) => !used.has(c)) ?? pal[Math.floor(Math.random() * pal.length)];
   }
 
@@ -76,13 +106,25 @@ export class Room {
   }
 
   // Équipe d'un nouveau joueur humain.
-  humanTeam() {
+  humanTeam(exclude = null) {
     if (this.mode === 'ffa' || this.mode === 'br') return -1;
     if (this.mode === 'coop') return 0;
+    const others = [...this.players.values()].filter((p) => p !== exclude && p.team >= 0);
+    if (this.squads) {
+      // Les potes restent ensemble : on complète d'abord l'escouade qui a déjà des humains.
+      const n = this.teamCount();
+      const size = this.squadSize();
+      const h = Array(n).fill(0);
+      for (const p of others) if (!p.isBot && p.team < n) h[p.team]++;
+      let best = -1;
+      for (let t = 0; t < n; t++) if (h[t] < size && (best < 0 || h[t] > h[best])) best = t;
+      if (best >= 0) return best;
+      return h.indexOf(Math.min(...h));
+    }
     const h = [0, 0];
     const all = [0, 0];
-    for (const p of this.players.values()) {
-      if (p.team < 0) continue;
+    for (const p of others) {
+      if (p.team > 1) continue;
       all[p.team]++;
       if (!p.isBot) h[p.team]++;
     }
@@ -95,8 +137,9 @@ export class Room {
       id: nextId++, name, isBot, ws, team, level, color: this.pickColor(team), lastSay: 0,
       x: 0, y: 0, z: 0, vy: 0, onGround: true, yaw: 0, pitch: 0,
       hp: C.MAX_HP, alive: false, respawnAt: 0, protectUntil: 0,
-      weapon: 'rifle', ammo: {}, reloadUntil: 0, lastShot: 0,
-      kills: 0, deaths: 0, tribute: 0,
+      weapon: 'rifle', ammo: {}, reloadUntil: 0, lastShot: 0, owned: [...CLASSIC_LOADOUT],
+      kills: 0, deaths: 0, tribute: 0, armor: 0,
+      downed: false, downedBy: null, reviveProg: 0,
       nades: C.NADE_COUNT, lastNade: 0, strikeReady: 0, radarReady: 0,
       history: [], lastStateAt: now(), msgBudget: 0,
       brain: isBot ? new BotBrain() : null,
@@ -106,17 +149,25 @@ export class Room {
     return p;
   }
 
+  welcomeFor(p) {
+    return {
+      t: 'welcome', id: p.id, room: this.name, st: now(), mode: this.mode, team: p.team, map: this.mapId,
+      win: this.winTarget(), loot: this.br && this.phase !== 'lobby' ? this.br.lootList() : null,
+      lobby: this.phase === 'lobby' ? 1 : 0, priv: this.private ? 1 : 0, squad: this.squadSize(),
+    };
+  }
+
   addHuman(ws, rawName, rawLevel, rawSkin, account = null) {
     const level = account ? levelInfo(account.xp).level : Math.max(0, Math.min(99, Math.floor(Number(rawLevel) || 0)));
     const p = this.makePlayer(account ? account.name : sanitizeName(rawName), false, ws, this.humanTeam(), level);
     p.account = account;
     p.skin = Math.max(0, Math.min(C.SKIN_COUNT - 1, Math.floor(Number(rawSkin) || 0)));
-    this.send(p, {
-      t: 'welcome', id: p.id, room: this.name, st: now(), mode: this.mode, team: p.team, map: this.mapId,
-      win: this.teamMode ? C.WIN_TRIBUTE_TEAM : C.WIN_TRIBUTE,
-      loot: this.br ? this.br.lootList() : null,
-    });
-    if (this.br && (this.phase !== 'play' || !this.br.canJoin())) {
+    if (this.private && !this.players.has(this.hostId)) this.hostId = p.id;
+    this.send(p, this.welcomeFor(p));
+    if (this.phase === 'lobby') {
+      p.alive = false;
+      p.respawnAt = Infinity;
+    } else if (this.br && (this.phase !== 'play' || !this.br.canJoin())) {
       // Manche de Battle Royale déjà lancée : on regarde jusqu'à la prochaine.
       p.alive = false;
       p.hp = 0;
@@ -125,7 +176,8 @@ export class Room {
     } else this.spawn(p);
     this.balanceBots();
     this.broadcastRoster();
-    this.broadcast({ t: 'feed', msg: `${p.name} rejoint la bataille` });
+    this.broadcastLobby();
+    this.broadcast({ t: 'feed', msg: `${p.name} rejoint ${this.phase === 'lobby' ? 'le salon' : 'la bataille'}` });
     return p;
   }
 
@@ -136,42 +188,74 @@ export class Room {
     if (this.lordId === id) { this.lordId = null; this.capper = null; this.capProgress = 0; this.capSide = null; }
     if (this.capper === id) { this.capper = null; }
     if (!p.isBot) this.broadcast({ t: 'feed', msg: `${p.name} quitte la bataille` });
+    if (this.hostId === id) {
+      const next = [...this.players.values()].find((q) => !q.isBot);
+      this.hostId = next ? next.id : null;
+      if (next) this.broadcast({ t: 'feed', msg: `${next.name} devient chef du salon 👑` });
+    }
     if (this.humanCount() === 0) this.emptySince = now();
+    if (this.squads && this.phase === 'play' && p.team >= 0) this.checkSquad(p.team);
+    if (this.br && this.phase === 'play') this.br.checkEnd();
     this.balanceBots();
     this.broadcastRoster();
+    this.broadcastLobby();
   }
 
-  // Nombre de bots voulu par équipe (index -1 = chacun pour soi).
+  // Nombre de bots voulu par équipe (clé -1 = chacun pour soi).
   botTargets() {
+    const want = { '-1': 0 };
     const humans = [...this.players.values()].filter((p) => !p.isBot);
     const n = humans.length;
-    if (n === 0) return { '-1': 0, 0: 0, 1: 0 };
-    if (this.mode === 'ffa') return { '-1': Math.max(0, C.BOT_FILL - n), 0: 0, 1: 0 };
-    if (this.mode === 'br') {
-      // Pendant une manche, on ne rajoute pas de bots (ils arriveraient en plein combat).
-      const bots = [...this.players.values()].filter((p) => p.isBot).length;
-      const want = Math.max(0, C.BR_FILL - n);
-      return { '-1': this.phase === 'play' && !this.br.canJoin() ? bots : want, 0: 0, 1: 0 };
+    if (n === 0 || this.phase === 'lobby') return want;
+    const scale = this.botScale();
+    // Pendant une manche de Battle Royale, on ne rajoute pas de bots (ils arriveraient en plein combat).
+    const frozen = this.br && this.phase === 'play' && !this.br.canJoin();
+    if (frozen) {
+      for (const p of this.players.values()) if (p.isBot) want[p.team] = (want[p.team] ?? 0) + 1;
+      return want;
     }
-    if (this.mode === 'coop') return { '-1': 0, 0: Math.max(0, 3 - n), 1: Math.min(12, Math.max(4, n * 2 + 2)) };
-    const h = [0, 1].map((t) => humans.filter((p) => p.team === t).length);
-    const size = Math.max(3, h[0], h[1]);
-    return { '-1': 0, 0: size - h[0], 1: size - h[1] };
+    const hIn = (t) => humans.filter((p) => p.team === t).length;
+    if (this.mode === 'ffa') want['-1'] = Math.max(0, Math.round(C.BOT_FILL * scale) - n);
+    else if (this.mode === 'br') want['-1'] = Math.max(0, Math.round(C.BR_FILL * scale) - n);
+    else if (this.mode === 'coop') {
+      want[0] = scale ? Math.max(0, 3 - n) : 0;
+      want[1] = Math.max(2, Math.round(Math.min(12, Math.max(4, n * 2 + 2)) * (scale || 0.5)));
+    } else if (this.mode === 'teams') {
+      const size = Math.max(Math.round(3 * scale), hIn(0), hIn(1));
+      for (const t of [0, 1]) want[t] = size - hIn(t);
+    } else if (this.duel) {
+      for (const t of [0, 1]) want[t] = scale ? Math.max(0, 2 - hIn(t)) : 0;
+    } else if (this.squads) {
+      const count = this.teamCount();
+      const size = this.squadSize();
+      const withHumans = [];
+      for (let t = 0; t < count; t++) if (hIn(t)) withHumans.push(t);
+      // « Aucun » = aucun bot, même pour compléter une escouade.
+      if (scale) {
+        const nTeams = Math.min(count, Math.max(withHumans.length, Math.round(count * Math.min(1, scale))));
+        const chosen = [...withHumans];
+        for (let t = 0; t < count && chosen.length < nTeams; t++) if (!chosen.includes(t)) chosen.push(t);
+        for (const t of chosen) want[t] = Math.max(0, size - hIn(t));
+      }
+    }
+    return want;
   }
 
   balanceBots() {
     const want = this.botTargets();
-    for (const team of [-1, 0, 1]) {
+    const teams = new Set([...Object.keys(want).map(Number), ...[...this.players.values()].filter((p) => p.isBot).map((p) => p.team)]);
+    for (const team of teams) {
+      const target = want[team] ?? 0;
       const bots = [...this.players.values()].filter((p) => p.isBot && p.team === team);
-      while (bots.length < want[team]) {
+      while (bots.length < target) {
         const usedNames = new Set([...this.players.values()].map((b) => b.name));
-        const name = BOT_NAMES.find((n) => !usedNames.has(n)) ?? `Mercenaire ${nextId}`;
+        const name = BOT_NAMES.find((nm) => !usedNames.has(nm)) ?? `Mercenaire ${nextId}`;
         const b = this.makePlayer(name, true, null, team);
         b.skin = Math.floor(Math.random() * 6);
         bots.push(b);
-        this.spawn(b);
+        if (this.phase !== 'lobby') this.spawn(b);
       }
-      while (bots.length > want[team]) {
+      while (bots.length > target) {
         const b = bots.pop();
         this.players.delete(b.id);
         if (this.lordId === b.id) { this.lordId = null; this.capper = null; this.capProgress = 0; this.capSide = null; }
@@ -198,11 +282,13 @@ export class Room {
     p.yaw = Math.atan2(p.x, p.z); // regarde vers la forteresse
     p.pitch = 0;
     p.hp = C.MAX_HP; p.alive = true;
+    p.armor = 0; p.downed = false; p.downedBy = null; p.reviveProg = 0;
     p.protectUntil = t + C.SPAWN_PROTECTION * 1000;
     p.reloadUntil = 0;
     for (const k of WEAPON_ORDER) p.ammo[k] = WEAPONS[k].mag;
     p.nades = C.NADE_COUNT;
-    p.owned = [...WEAPON_ORDER];
+    p.owned = [...CLASSIC_LOADOUT];
+    if (!p.owned.includes(p.weapon)) p.weapon = 'rifle';
     p.history = [];
     p.lastStateAt = t;
     if (p.brain) p.brain.reset();
@@ -216,24 +302,83 @@ export class Room {
     if (p.msgBudget > 120) return;
     switch (msg.t) {
       case 'state': return this.onState(p, msg);
-      case 'shoot': return this.onShoot(p, msg);
-      case 'reload': return this.startReload(p);
-      case 'nade': return this.onNade(p, msg);
+      case 'shoot': return p.downed ? undefined : this.onShoot(p, msg);
+      case 'reload': return p.downed ? undefined : this.startReload(p);
+      case 'nade': return p.downed ? undefined : this.onNade(p, msg);
       case 'say': return this.onSay(p, msg);
       case 'mark': return this.onMark(p, msg);
+      case 'lobbycfg': return this.onLobbyCfg(p, msg);
+      case 'start': return this.onStart(p);
       case 'lvl':
         if (!p.account && msg.lvl > p.level && msg.lvl <= Math.min(99, p.level + 1)) { p.level = msg.lvl; this.broadcastRoster(); }
         return;
       case 'power':
+        if (p.downed) return;
         if (Number.isFinite(msg.x) && Number.isFinite(msg.z)) this.usePower(p, msg.p, msg.x, msg.z);
         else this.usePower(p, msg.p, p.x, p.z);
         return;
       case 'weapon':
-        if (WEAPONS[msg.w] && p.weapon !== msg.w && p.owned.includes(msg.w)) { p.weapon = msg.w; p.reloadUntil = 0; }
+        if (WEAPONS[msg.w] && p.weapon !== msg.w && p.owned.includes(msg.w) && !p.downed) { p.weapon = msg.w; p.reloadUntil = 0; }
         return;
       case 'ping': return this.send(p, { t: 'pong', c: msg.c, s: now() });
       default:
     }
+  }
+
+  // ---------- Salon privé ----------
+  lobbyState() {
+    return {
+      t: 'lobby', code: this.name, host: this.hostId, mode: this.mode, cfg: this.cfg, phase: this.phase,
+      players: [...this.players.values()].filter((q) => !q.isBot).map((q) => [q.id, q.name, q.level, q.account ? 1 : 0, q.team]),
+    };
+  }
+
+  broadcastLobby() {
+    if (this.private) this.broadcast(this.lobbyState());
+  }
+
+  onLobbyCfg(p, m) {
+    if (!this.private || p.id !== this.hostId || this.phase !== 'lobby') return;
+    if (C.MODES.includes(m.mode) && m.mode !== this.mode) {
+      this.applyMode(m.mode);
+      for (const q of this.players.values()) q.team = -1;
+      for (const q of this.players.values()) { q.team = this.humanTeam(q); q.color = null; }
+      for (const q of this.players.values()) q.color = this.pickColor(q.team);
+      for (const q of this.players.values()) this.send(q, { t: 'mode', mode: this.mode, team: q.team, win: this.winTarget(), squad: this.squadSize() });
+    }
+    const map = Math.floor(Number(m.map));
+    if (map >= -1 && map < MAPS.length) this.cfg.map = map;
+    const bots = Math.floor(Number(m.bots));
+    if (bots >= 0 && bots < C.BOT_LEVELS.length) this.cfg.bots = bots;
+    const sq = Math.floor(Number(m.squad));
+    if (C.SQUAD_SIZES.includes(sq) && sq !== this.cfg.squad) {
+      this.cfg.squad = sq;
+      if (this.squads) {
+        for (const q of this.players.values()) q.team = -1;
+        for (const q of this.players.values()) { q.team = this.humanTeam(q); q.color = this.pickColor(q.team); }
+        for (const q of this.players.values()) this.send(q, { t: 'mode', mode: this.mode, team: q.team, win: this.winTarget(), squad: this.squadSize() });
+      }
+    }
+    this.broadcastRoster();
+    this.broadcastLobby();
+  }
+
+  onStart(p) {
+    if (!this.private || p.id !== this.hostId || this.phase !== 'lobby') return;
+    this.startRound();
+  }
+
+  toLobby() {
+    this.phase = 'lobby';
+    for (const p of [...this.players.values()]) if (p.isBot) this.players.delete(p.id);
+    for (const p of this.players.values()) {
+      p.alive = false; p.downed = false; p.respawnAt = Infinity;
+      p.kills = 0; p.deaths = 0; p.tribute = 0;
+    }
+    this.lordId = null; this.capper = null; this.capSide = null; this.capProgress = 0;
+    this.nades = []; this.shells = []; this.rockets = [];
+    this.broadcastRoster();
+    this.broadcastLobby();
   }
 
   onState(p, m) {
@@ -243,7 +388,7 @@ export class Room {
     const dt = (t - p.lastStateAt) / 1000;
     p.lastStateAt = t;
     const dist = Math.hypot(m.x - p.x, m.z - p.z);
-    const maxDist = C.SPRINT_SPEED * 1.3 * Math.max(dt, 0.034) + 0.8;
+    const maxDist = (p.downed ? C.DOWN_SPEED * 2 : C.SPRINT_SPEED * 1.3) * Math.max(dt, 0.034) + 0.8;
     const out = Math.abs(m.x) > 71 || Math.abs(m.z) > 71 || m.y < -1 || m.y > 30;
     if (dist > maxDist || out) {
       this.send(p, { t: 'correct', x: r2(p.x), y: r2(p.y), z: r2(p.z) });
@@ -284,7 +429,7 @@ export class Room {
 
   // Tir validé par le serveur (cadence, munitions), utilisé par les humains et les bots.
   tryFire(p, o, d, rewindT, tolerance = 1) {
-    if (this.phase !== 'play' || !p.alive) return false;
+    if (this.phase !== 'play' || !p.alive || p.downed) return false;
     const t = now();
     this.finishReload(p, t);
     if (p.reloadUntil) return false;
@@ -297,27 +442,58 @@ export class Room {
     return true;
   }
 
-  fire(p, o, d, w, rewindT) {
-    let hitT = Math.min(raycastBoxes(o, d, this.map.boxes, w.range), rayGround(o, d), w.range);
+  // Premier joueur ennemi touché par un rayon (avec retour dans le temps pour compenser la latence).
+  traceRay(p, o, d, maxT, rewindT) {
+    let hitT = Math.min(raycastBoxes(o, d, this.map.boxes, maxT), rayGround(o, d), maxT);
     let target = null;
     let head = false;
     for (const q of this.players.values()) {
       if (!q.alive || !this.isEnemy(p, q)) continue;
       const pos = rewindT != null ? this.positionAt(q, rewindT) : q;
-      const r = rayPlayer(o, d, pos.x, pos.y, pos.z);
+      // Un joueur à terre est plus bas : on décale la boîte de tir.
+      const r = rayPlayer(o, d, pos.x, pos.y - (q.downed ? 1 : 0), pos.z);
       if (r && r.t < hitT) { hitT = r.t; target = q; head = r.head; }
     }
-    const e = [o[0] + d[0] * hitT, o[1] + d[1] * hitT, o[2] + d[2] * hitT];
-    this.broadcast(
-      { t: 'shot', id: p.id, w: w.id, o: o.map(r2), e: e.map(r2), h: target ? 1 : 0 },
-      p,
-    );
-    if (target) {
-      let dmg = damageAt(w, hitT) * (head ? w.headMult : 1);
-      if (p.isBot) dmg *= C.BOT_DAMAGE_MULT;
-      if (this.br && p.isBot && target.isBot) dmg *= 0.3; // manches plus longues entre bots
-      this.damage(target, p, dmg, head);
+    return { hitT, target, head };
+  }
+
+  fire(p, o, d, w, rewindT) {
+    if (w.rocket) {
+      // Le lance-roquettes tire un projectile (pas instantané).
+      this.rockets.push({ id: this.nadeId++, owner: p.id, x: o[0] + d[0] * 0.8, y: o[1] + d[1] * 0.8 - 0.1, z: o[2] + d[2] * 0.8, d, dist: 0 });
+      this.broadcast({ t: 'shot', id: p.id, w: w.id, o: o.map(r2), e: o.map(r2), h: 0 }, p);
+      return;
     }
+    if (w.pellets) {
+      // Fusil à pompe : plusieurs plombs, dégâts additionnés par cible.
+      const per = new Map();
+      for (let i = 0; i < w.pellets; i++) {
+        const pd = [d[0] + gauss() * w.pelletSpread, d[1] + gauss() * w.pelletSpread, d[2] + gauss() * w.pelletSpread];
+        const l = Math.hypot(...pd);
+        const dd = pd.map((v) => v / l);
+        const { hitT, target, head } = this.traceRay(p, o, dd, w.range, rewindT);
+        if (!target) continue;
+        const cur = per.get(target) ?? { dmg: 0, head: false };
+        cur.dmg += damageAt(w, hitT) * (head ? w.headMult : 1);
+        cur.head ||= head;
+        per.set(target, cur);
+      }
+      const { hitT } = this.traceRay(p, o, d, w.range, rewindT);
+      const e = [o[0] + d[0] * hitT, o[1] + d[1] * hitT, o[2] + d[2] * hitT];
+      this.broadcast({ t: 'shot', id: p.id, w: w.id, o: o.map(r2), e: e.map(r2), h: per.size ? 1 : 0 }, p);
+      for (const [target, { dmg, head }] of per) this.damage(target, p, this.scaleDmg(p, target, dmg), head);
+      return;
+    }
+    const { hitT, target, head } = this.traceRay(p, o, d, w.range, rewindT);
+    const e = [o[0] + d[0] * hitT, o[1] + d[1] * hitT, o[2] + d[2] * hitT];
+    this.broadcast({ t: 'shot', id: p.id, w: w.id, o: o.map(r2), e: e.map(r2), h: target ? 1 : 0 }, p);
+    if (target) this.damage(target, p, this.scaleDmg(p, target, damageAt(w, hitT) * (head ? w.headMult : 1)), head);
+  }
+
+  scaleDmg(p, target, dmg) {
+    if (p.isBot) dmg *= C.BOT_DAMAGE_MULT;
+    if (this.br && p.isBot && target.isBot) dmg *= 0.3; // manches plus longues entre bots
+    return dmg;
   }
 
   positionAt(q, t) {
@@ -335,22 +511,61 @@ export class Room {
     return q;
   }
 
+  // Peut-on mettre ce joueur « à terre » au lieu de l'éliminer ? (escouades : il faut un coéquipier debout)
+  canDown(p) {
+    if (!this.squads || p.downed) return false;
+    for (const q of this.players.values()) if (q !== p && q.team === p.team && q.alive && !q.downed) return true;
+    return false;
+  }
+
   damage(target, attacker, amount, head, cause = 'gun', src = null) {
     const t = now();
     if (!target.alive || t < target.protectUntil) return;
+    // L'armure encaisse une partie des dégâts (pas ceux de la zone ni de l'hémorragie).
+    if (target.armor > 0 && !target.downed && cause !== 'zone') {
+      const a = Math.min(target.armor, amount * C.ARMOR_ABSORB);
+      target.armor -= a;
+      amount -= a;
+    }
     target.hp -= amount;
-    const kill = target.hp <= 0;
-    if (attacker !== target) this.send(attacker, { t: 'hit', v: target.id, dmg: Math.round(amount), head: head ? 1 : 0, kill: kill ? 1 : 0 });
+    const fatal = target.hp <= 0;
+    const down = fatal && this.canDown(target);
+    const kill = fatal && !down;
+    if (attacker !== target) this.send(attacker, { t: 'hit', v: target.id, dmg: Math.round(amount), head: head ? 1 : 0, kill: kill ? 1 : 0, down: down ? 1 : 0 });
     const sx = src ? src[0] : attacker.x;
     const sz = src ? src[2] : attacker.z;
-    this.send(target, { t: 'hurt', by: attacker.id, dmg: Math.round(amount), fx: r2(sx), fz: r2(sz) });
+    this.send(target, { t: 'hurt', by: attacker.id, dmg: Math.round(amount), fx: r2(sx), fz: r2(sz), ar: Math.round(target.armor) });
     if (target.brain && attacker !== target) target.brain.onHurt(attacker.id);
-    if (kill) this.kill(target, attacker, head, cause);
+    if (down) this.knock(target, attacker, cause);
+    else if (kill) this.kill(target, target.downed && target.downedBy && attacker === target ? this.players.get(target.downedBy) ?? attacker : attacker, head, cause);
+  }
+
+  // Escouades : joueur à terre (il rampe et peut être relevé par un coéquipier).
+  knock(p, attacker, cause) {
+    p.downed = true;
+    p.hp = C.MAX_HP;
+    p.downedBy = attacker !== p ? attacker.id : null;
+    p.reviveProg = 0;
+    p.reloadUntil = 0;
+    this.broadcast({ t: 'down', k: attacker.id, v: p.id, c: cause });
+    this.checkSquad(p.team);
+  }
+
+  // Si toute l'escouade est à terre, elle est éliminée.
+  checkSquad(team) {
+    if (!this.squads) return;
+    const members = [...this.players.values()].filter((q) => q.team === team);
+    if (members.some((q) => q.alive && !q.downed)) return;
+    for (const q of members) {
+      if (q.alive && q.downed) this.kill(q, this.players.get(q.downedBy) ?? q, false, 'bleed');
+    }
   }
 
   kill(victim, killer, head, cause = 'gun') {
+    if (!victim.alive) return;
     victim.alive = false;
     victim.hp = 0;
+    victim.downed = false;
     victim.deaths++;
     victim.respawnAt = now() + C.RESPAWN_TIME * 1000;
     const regicide = this.lordId === victim.id;
@@ -360,7 +575,7 @@ export class Room {
       killer.tribute += this.br ? 1 : C.KILL_TRIBUTE; // en Battle Royale, le « tribut » compte les éliminations
     }
     if (regicide) {
-      if (!self) killer.tribute += C.REGICIDE_BONUS;
+      if (!self && !this.br) killer.tribute += C.REGICIDE_BONUS;
       this.lordId = null;
       this.capper = null;
       this.capSide = null;
@@ -371,19 +586,20 @@ export class Room {
       const ev = [['kill', 'Élimination']];
       if (head) ev.push(['head', 'Tir à la tête']);
       if (regicide) ev.push(['regicide', 'Régicide']);
-      if (cause === 'nade' || cause === 'strike') ev.push([cause, '']);
-      else if (killer.weapon === 'sniper' || killer.weapon === 'smg') ev.push([killer.weapon, '']);
+      if (cause === 'nade' || cause === 'strike' || cause === 'rocket') ev.push([cause, '']);
+      else if (cause === 'gun' && ['sniper', 'smg', 'shotgun'].includes(killer.weapon)) ev.push([killer.weapon, '']);
       this.reward(killer, ev);
     }
     if (this.br) {
       victim.respawnAt = Infinity;
       this.br.onDeath(victim);
     }
+    if (this.squads && victim.team >= 0) this.checkSquad(victim.team);
     this.broadcastRoster();
     this.checkWin(killer);
   }
 
-  // ---------- Grenades et explosions ----------
+  // ---------- Grenades, roquettes et explosions ----------
   onNade(p, m) {
     if (!Array.isArray(m.o) || !Array.isArray(m.d) || ![...m.o, ...m.d].every(Number.isFinite)) return;
     const eye = [p.x, p.y + C.EYE_HEIGHT, p.z];
@@ -395,7 +611,7 @@ export class Room {
 
   throwNade(p, o, d) {
     const t = now();
-    if (this.phase !== 'play' || !p.alive || p.nades <= 0 || t - p.lastNade < 900) return false;
+    if (this.phase !== 'play' || !p.alive || p.downed || p.nades <= 0 || t - p.lastNade < 900) return false;
     p.nades--;
     p.lastNade = t;
     let x = o[0] + d[0] * 0.6, y = o[1] + d[1] * 0.6, z = o[2] + d[2] * 0.6;
@@ -416,7 +632,7 @@ export class Room {
     const c = [x, y, z];
     for (const q of [...this.players.values()]) {
       if (!q.alive || (q !== owner && !this.isEnemy(owner, q))) continue;
-      const tx = q.x, ty = q.y + 1, tz = q.z;
+      const tx = q.x, ty = q.y + (q.downed ? 0.3 : 1), tz = q.z;
       const dist = Math.hypot(tx - x, ty - y, tz - z);
       if (dist >= radius) continue;
       let dmg = maxDmg * Math.pow(1 - dist / radius, 0.7);
@@ -430,10 +646,33 @@ export class Room {
     }
   }
 
+  updateRockets(dt) {
+    for (let i = this.rockets.length - 1; i >= 0; i--) {
+      const r = this.rockets[i];
+      const step = C.ROCKET_SPEED * dt;
+      const o = [r.x, r.y, r.z];
+      let hit = Math.min(raycastBoxes(o, r.d, this.map.boxes, step), rayGround(o, r.d));
+      const owner = this.players.get(r.owner);
+      for (const q of this.players.values()) {
+        if (!q.alive || q.id === r.owner || (owner && !this.isEnemy(owner, q))) continue;
+        const h = rayPlayer(o, r.d, q.x, q.y - (q.downed ? 1 : 0), q.z);
+        if (h && h.t < hit) hit = h.t;
+      }
+      r.dist += step;
+      if (hit <= step || r.dist > WEAPONS.rocket.range) {
+        const k = Math.max(0, Math.min(hit, step) - 0.15);
+        this.rockets.splice(i, 1);
+        this.explode(r.x + r.d[0] * k, r.y + r.d[1] * k + 0.1, r.z + r.d[2] * k, C.ROCKET_RADIUS, C.ROCKET_DAMAGE, r.owner, 'rocket');
+      } else {
+        r.x += r.d[0] * step; r.y += r.d[1] * step; r.z += r.d[2] * step;
+      }
+    }
+  }
+
   // ---------- Pouvoirs du Seigneur ----------
   usePower(p, kind, tx, tz) {
     const t = now();
-    if (this.phase !== 'play' || !p.alive || p.id !== this.lordId) return false;
+    if (this.phase !== 'play' || !p.alive || p.downed || p.id !== this.lordId) return false;
     if (kind === 'strike') {
       if (t < p.strikeReady) return false;
       const dx = tx - p.x, dz = tz - p.z;
@@ -474,20 +713,73 @@ export class Room {
         this.explode(s.x, y, s.z, C.STRIKE_RADIUS, C.STRIKE_DAMAGE, s.owner, 'strike');
       }
     }
+    this.updateRockets(dt);
+  }
+
+  // À terre : hémorragie, et réanimation par un coéquipier tout proche.
+  updateDowned(dt) {
+    if (!this.squads) return;
+    for (const p of [...this.players.values()]) {
+      if (!p.alive || !p.downed) continue;
+      let helper = null;
+      for (const q of this.players.values()) {
+        if (q !== p && q.team === p.team && q.alive && !q.downed && Math.hypot(q.x - p.x, q.z - p.z) < C.REVIVE_RADIUS && Math.abs(q.y - p.y) < 1.5) { helper = q; break; }
+      }
+      if (helper) {
+        p.reviveProg += dt;
+        if (p.reviveProg >= C.REVIVE_TIME) {
+          p.downed = false;
+          p.hp = C.REVIVE_HP;
+          p.reviveProg = 0;
+          p.downedBy = null;
+          p.protectUntil = now() + 800;
+          this.broadcast({ t: 'revived', id: p.id, by: helper.id });
+          this.reward(helper, [['revive', 'Coéquipier relevé']]);
+        }
+        continue;
+      }
+      p.reviveProg = Math.max(0, p.reviveProg - dt * 0.5);
+      p.hp -= C.DOWN_BLEED * dt;
+      if (p.hp <= 0) this.kill(p, this.players.get(p.downedBy) ?? p, false, 'bleed');
+    }
   }
 
   checkWin(p) {
     if (this.phase !== 'play' || this.br) return;
-    if (this.teamMode ? this.teamTribute(p.team) < C.WIN_TRIBUTE_TEAM : p.tribute < C.WIN_TRIBUTE) return;
+    if (this.teamMode ? this.teamTribute(p.team) < this.winTarget() : p.tribute < this.winTarget()) return;
     this.phase = 'end';
     this.endAt = now() + C.ROUND_END_DELAY * 1000;
-    this.broadcast({ t: 'win', id: p.id, name: p.name, team: p.team });
+    this.broadcast({ t: 'win', id: p.id, name: p.name, team: p.team, duel: this.duel ? 1 : 0 });
     for (const q of this.players.values()) {
       if (!q.account) continue;
       const won = this.teamMode ? q.team === p.team : q === p;
-      this.reward(q, won ? [['win', 'Victoire'], ['round', 'Manche jouée']] : [['round', 'Manche jouée']]);
+      const ev = won ? [['win', 'Victoire'], ['round', 'Manche jouée']] : [['round', 'Manche jouée']];
+      if (won && this.duel) ev.push(['duelwin', 'Duel gagné']);
+      this.reward(q, ev);
     }
+    if (this.duel) this.rateDuel(p.team);
     this.broadcastRoster();
+  }
+
+  // Duel de Seigneurs classé : cote Elo par équipe (les bots et invités comptent pour 1000).
+  rateDuel(winTeam) {
+    if (!this.accounts) return;
+    const ratingOf = (q) => (q.account ? this.accounts.ratingOf(q.account) : RATING_START);
+    const avg = (t) => {
+      const m = [...this.players.values()].filter((q) => q.team === t);
+      return m.length ? m.reduce((s, q) => s + ratingOf(q), 0) / m.length : RATING_START;
+    };
+    const teamAvg = [avg(0), avg(1)];
+    const hasAccount = (t) => [...this.players.values()].some((q) => q.team === t && q.account);
+    for (const q of this.players.values()) {
+      if (!q.account || q.team < 0 || q.team > 1) continue;
+      // Contre des bots seulement, la cote bouge beaucoup moins (on ne peut pas « farmer »).
+      const k = hasAccount(1 - q.team) ? 32 : 10;
+      const delta = eloDelta(teamAvg[q.team], teamAvg[1 - q.team], q.team === winTeam, k);
+      const msg = this.accounts.rate(q.account, delta);
+      msg.ranked = k === 32 ? 1 : 0;
+      this.send(q, msg);
+    }
   }
 
   // XP des joueurs connectés à un compte : calculée ici, jamais par le client.
@@ -506,7 +798,7 @@ export class Room {
     if (!(i >= 0 && i < C.QUICK_CHAT.length) || t - p.lastSay < 1200) return;
     p.lastSay = t;
     const msg = { t: 'say', id: p.id, i };
-    for (const q of this.players.values()) if (!this.teamMode || q.team === p.team) this.send(q, msg);
+    for (const q of this.players.values()) if (!this.teamMode || q.team === p.team || this.phase === 'lobby') this.send(q, msg);
   }
 
   onMark(p, m) {
@@ -518,7 +810,8 @@ export class Room {
     for (const q of this.players.values()) if (q.team === p.team) this.send(q, msg);
   }
 
-  resetRound() {
+  // Nouvelle manche (rotation des cartes, ou carte choisie dans le salon privé).
+  startRound() {
     this.phase = 'play';
     this.lordId = null;
     this.capper = null;
@@ -526,12 +819,12 @@ export class Room {
     this.capProgress = 0;
     this.nades = [];
     this.shells = [];
-    // Rotation des cartes à chaque manche (annoncée avant les réapparitions).
-    this.mapId = (this.mapId + 1) % MAPS.length;
+    this.rockets = [];
+    this.mapId = this.private && this.cfg.map >= 0 ? this.cfg.map : (this.mapId + 1) % MAPS.length;
     this.map = getMap(this.mapId);
     if (this.br) this.br.reset();
-    this.broadcast({ t: 'round', map: this.mapId, loot: this.br ? this.br.lootList() : null });
-    for (const p of this.players.values()) p.alive = false; // espacement calculé seulement entre nouveaux arrivants
+    this.broadcast({ t: 'round', map: this.mapId, loot: this.br ? this.br.lootList() : null, mode: this.mode });
+    for (const p of this.players.values()) { p.alive = false; p.downed = false; } // espacement calculé seulement entre nouveaux arrivants
     this.balanceBots();
     for (const p of this.players.values()) {
       p.kills = 0; p.deaths = 0; p.tribute = 0;
@@ -539,6 +832,7 @@ export class Room {
       this.spawn(p);
     }
     this.broadcastRoster();
+    this.broadcastLobby();
   }
 
   sideOf(p) { return this.teamMode ? `t${p.team}` : `p${p.id}`; }
@@ -546,7 +840,7 @@ export class Room {
   updateCapture(dt) {
     const inZone = [];
     for (const p of this.players.values()) {
-      if (p.alive && p.y < 2.5 && Math.hypot(p.x, p.z) < C.CAPTURE_RADIUS) inZone.push(p);
+      if (p.alive && !p.downed && p.y < 2.5 && Math.hypot(p.x, p.z) < C.CAPTURE_RADIUS) inZone.push(p);
     }
     const sides = new Set(inZone.map((p) => this.sideOf(p)));
     this.contested = sides.size > 1;
@@ -596,8 +890,8 @@ export class Room {
       }
     }
 
-    // Le tribut du Seigneur.
-    if (lord && lord.alive && this.lordId === lord.id) {
+    // Le tribut du Seigneur (pas en Battle Royale : là, le trône donne seulement les pouvoirs).
+    if (lord && lord.alive && this.lordId === lord.id && !this.br) {
       const onThrone = inZone.includes(lord);
       lord.tribute += (onThrone ? C.TRIBUTE_IN_ZONE : C.TRIBUTE_OUT_ZONE) * dt;
       this.checkWin(lord);
@@ -606,7 +900,17 @@ export class Room {
 
   update(dt) {
     const t = now();
-    if (this.phase === 'end' && t >= this.endAt) this.resetRound();
+    if (this.phase === 'lobby') {
+      for (const p of this.players.values()) p.msgBudget = Math.max(0, p.msgBudget - 4);
+      this.rosterTimer += dt;
+      if (this.rosterTimer >= 2) { this.broadcastRoster(); this.broadcastLobby(); }
+      return;
+    }
+    if (this.phase === 'end' && t >= this.endAt) {
+      if (this.private) this.toLobby();
+      else this.startRound();
+      if (this.phase === 'lobby') return;
+    }
     for (const p of this.players.values()) {
       p.msgBudget = Math.max(0, p.msgBudget - 4);
       if (!p.alive) {
@@ -619,6 +923,7 @@ export class Room {
       while (p.history.length && p.history[0].t < t - 1000) p.history.shift();
     }
     if (this.phase === 'play') {
+      this.updateDowned(dt);
       if (this.br) this.br.update(dt, t);
       else this.updateCapture(dt);
       this.updateProjectiles(dt, t);
@@ -626,16 +931,23 @@ export class Room {
 
     const snap = [];
     for (const p of this.players.values()) {
-      snap.push([p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), Math.max(0, Math.round(p.hp)), p.alive ? 1 : 0, WEAPON_ORDER.indexOf(p.weapon)]);
+      snap.push([
+        p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), Math.max(0, Math.round(p.hp)),
+        p.alive ? (p.downed ? 2 : 1) : 0, WEAPON_ORDER.indexOf(p.weapon),
+        p.downed ? Math.round((p.reviveProg / C.REVIVE_TIME) * 100) : 0, Math.round(p.armor),
+      ]);
     }
+    const nTeams = this.teamCount();
     this.broadcast({
       t: 'snap', st: Math.round(t), p: snap,
       g: {
         l: this.lordId, c: this.capper, cp: r3(this.capProgress / C.CAPTURE_TIME), ct: this.contested ? 1 : 0, ph: this.phase,
-        ts: this.teamMode ? [Math.floor(this.teamTribute(0)), Math.floor(this.teamTribute(1))] : null,
+        ts: this.teamMode && !this.squads ? [Math.floor(this.teamTribute(0)), Math.floor(this.teamTribute(1))] : null,
         br: this.br ? this.br.snapshot(t) : null,
+        sq: this.squads ? nTeams : 0,
       },
       n: this.nades.map((n) => [n.id, r2(n.x), r2(n.y), r2(n.z)]),
+      r: this.rockets.map((r) => [r.id, r2(r.x), r2(r.y), r2(r.z), r3(r.d[0]), r3(r.d[1]), r3(r.d[2])]),
     });
 
     this.rosterTimer += dt;
@@ -645,7 +957,7 @@ export class Room {
   broadcastRoster() {
     this.rosterTimer = 0;
     const list = [...this.players.values()].map((p) => [p.id, p.name, p.color, p.isBot ? 1 : 0, p.kills, p.deaths, Math.floor(p.tribute), p.team, p.level, p.skin ?? 0, p.account ? 1 : 0]);
-    this.broadcast({ t: 'roster', p: list });
+    this.broadcast({ t: 'roster', p: list, host: this.hostId });
   }
 
   send(p, obj) {

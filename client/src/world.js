@@ -59,6 +59,19 @@ const TEX = {
     g.fillStyle = '#f1f4f8'; g.fillRect(0, 0, s, s);
     noise(g, s, 900, ['#e2e8ef', '#ffffff', '#d9e0e8'], 1, 3);
   }),
+  asphalt: () => canvasTex(512, (g, s) => {
+    g.fillStyle = '#3b3e44'; g.fillRect(0, 0, s, s);
+    noise(g, s, 9000, ['#34373c', '#43464c', '#2e3135', '#4a4d52'], 1, 4);
+    g.fillStyle = 'rgba(230,200,80,0.55)';
+    for (let i = 0; i < 4; i++) g.fillRect(s * 0.48, i * s / 4 + 10, s * 0.04, s / 8);
+    noise(g, s, 120, ['rgba(120,150,190,0.25)'], 8, 26); // flaques
+  }),
+  container: () => canvasTex(128, (g, s) => {
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, s, s);
+    for (let x = 0; x < s; x += 8) { g.fillStyle = x % 16 ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.12)'; g.fillRect(x, 0, 4, s); }
+    g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, 0, s, 5); g.fillRect(0, s - 5, s, 5);
+    noise(g, s, 500, ['rgba(80,40,20,0.15)', 'rgba(0,0,0,0.1)'], 1, 4); // rouille
+  }),
   roof: () => canvasTex(128, (g, s) => {
     g.fillStyle = '#7d7d78'; g.fillRect(0, 0, s, s);
     noise(g, s, 1200, ['#6e6e69', '#8a8a84', '#757570'], 1, 3);
@@ -129,6 +142,12 @@ function mesh(scene, geo, mat, shadows) {
 }
 
 const THEMES = {
+  night: {
+    sky: ['#05070f', '#141c33', '#2b3550'], fog: ['#1a2133', 35, 170],
+    hemi: ['#7d8fc0', '#1a1a22', 0.9], sun: ['#b9c8ff', 1.0], ground: 'asphalt', roof: 'roof',
+    tints: ['#7a8190', '#6d7480', '#858a95', '#5f6672'], exposure: 1.25, rain: true,
+    containers: ['#b8452f', '#2f6bb8', '#3f8f4a', '#d08a2a'], lamps: true,
+  },
   dusk: {
     sky: ['#27466f', '#7f9cc0', '#f2b37a'], fog: ['#d9b896', 60, 230],
     hemi: ['#c7d8f0', '#5b4a3a', 1.1], sun: ['#ffe2b8', 2.2], ground: 'ground', roof: 'roof',
@@ -207,6 +226,31 @@ export function buildWorld(scene, map, { shadows }) {
   mesh(root, boxBatch(buildings, { texSize: 3, top: false, colorOf: (b) => BUILDING_TINTS[b.tint ?? 0] }), new THREE.MeshStandardMaterial({ map: TEX.facade(), vertexColors: true, roughness: 0.9 }), shadows);
   mesh(root, boxBatch(buildings, { texSize: 4, sides: false }), new THREE.MeshStandardMaterial({ map: TEX[T.roof](), roughness: 1 }), shadows);
   mesh(root, boxBatch(by('crate'), { texSize: 1.4 }), new THREE.MeshStandardMaterial({ map: TEX.crate(), roughness: 0.9 }), shadows);
+  const conts = by('container');
+  if (conts.length) {
+    const cc = T.containers ?? ['#b8452f', '#2f6bb8', '#3f8f4a', '#d08a2a'];
+    mesh(root, boxBatch(conts, { texSize: 2.6, colorOf: (b) => cc[b.tint ?? 0] }), new THREE.MeshStandardMaterial({ map: TEX.container(), vertexColors: true, roughness: 0.7, metalness: 0.2 }), shadows);
+  }
+  // Lampadaires du port (lumière chaude, quelques vraies lumières seulement).
+  if (T.lamps) {
+    const poleMat = new THREE.MeshStandardMaterial({ color: '#2a2d33', roughness: 0.6 });
+    const bulbMat = new THREE.MeshBasicMaterial({ color: '#ffd48a' });
+    const spots = [[0, 0], [-30, -30], [30, 30], [-30, 30], [30, -30], [0, 45], [0, -45], [45, 0], [-45, 0]];
+    spots.forEach(([x, z], i) => {
+      const lx = x + (x ? 0 : 16), lz = z + (z ? 0 : 16);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 6, 6), poleMat);
+      pole.position.set(lx, 3, lz);
+      root.add(pole);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), bulbMat);
+      bulb.position.set(lx, 6.1, lz);
+      root.add(bulb);
+      if (i < 5) {
+        const l = new THREE.PointLight('#ffc070', 40, 26, 1.6);
+        l.position.set(lx, 5.8, lz);
+        root.add(l);
+      }
+    });
+  }
   mesh(root, boxBatch([...by('lowwall'), ...by('boundary')], { texSize: 2, colorOf: (b) => (b.kind === 'boundary' ? '#7d7f84' : '#d0d0c8') }), new THREE.MeshStandardMaterial({ map: TEX.concrete(), vertexColors: true, roughness: 1 }), shadows);
 
   // Créneaux décoratifs sur les murs et les tours.
@@ -294,8 +338,8 @@ export function buildWorld(scene, map, { shadows }) {
 
   // Neige qui tombe autour du joueur (carte enneigée).
   let flakes = null;
-  if (T.snowfall) {
-    const N = shadows ? 2500 : 1200;
+  if (T.snowfall || T.rain) {
+    const N = T.rain ? (shadows ? 3000 : 1400) : shadows ? 2500 : 1200;
     const arr = new Float32Array(N * 3);
     for (let i = 0; i < N; i++) {
       arr[i * 3] = (Math.random() - 0.5) * 80;
@@ -305,7 +349,7 @@ export function buildWorld(scene, map, { shadows }) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
     flakes = new THREE.Points(g, new THREE.PointsMaterial({
-      color: '#ffffff', size: 0.16, transparent: true, opacity: 0.9, depthWrite: false,
+      color: T.rain ? '#9fb4d8' : '#ffffff', size: T.rain ? 0.09 : 0.16, transparent: true, opacity: T.rain ? 0.6 : 0.9, depthWrite: false,
       map: canvasTex(32, (g, n) => { const r = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); r.addColorStop(0, '#fff'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, n, n); }, false),
     }));
     flakes.frustumCulled = false;
@@ -329,7 +373,7 @@ export function buildWorld(scene, map, { shadows }) {
         flakes.position.set(Math.round(cam.position.x / 10) * 10, 0, Math.round(cam.position.z / 10) * 10);
         const a = flakes.geometry.attributes.position;
         for (let i = 0; i < a.count; i++) {
-          let y = a.getY(i) - dt * 2.2;
+          let y = a.getY(i) - dt * (T.rain ? 18 : 2.2);
           if (y < 0) y += 30;
           a.setY(i, y);
           a.setX(i, a.getX(i) + Math.sin(time + i) * dt * 0.3);

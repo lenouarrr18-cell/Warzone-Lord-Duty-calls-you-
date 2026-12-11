@@ -7,7 +7,7 @@ import { WebSocketServer } from 'ws';
 import { Room } from './room.js';
 import { openStore } from './store.js';
 import { Accounts } from './accounts.js';
-import { TICK_RATE, MAX_HUMANS_PER_ROOM } from '../shared/constants.js';
+import { TICK_RATE, MAX_HUMANS_PER_ROOM, DUEL_MAX_HUMANS } from '../shared/constants.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIR = path.resolve(__dirname, '../client');
@@ -42,7 +42,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname === '/api/rooms') {
-    const list = [...rooms.values()].map((r) => ({ name: r.name, mode: r.mode, players: r.humanCount() }));
+    const list = [...rooms.values()].filter((r) => !r.private).map((r) => ({ name: r.name, mode: r.mode, players: r.humanCount() }));
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify(list));
     return;
@@ -73,9 +73,14 @@ wss.on('connection', (ws, req) => {
   const url = new URL(req.url, 'http://localhost');
   const name = roomName(url.searchParams.get('room'));
   let room = rooms.get(name);
-  if (!room) { room = new Room(name, url.searchParams.get('mode')); room.accounts = accounts; rooms.set(name, room); }
-  if (room.humanCount() >= MAX_HUMANS_PER_ROOM) {
-    ws.close(4000, 'Salle pleine');
+  if (!room) {
+    room = new Room(name, url.searchParams.get('mode'), { private: url.searchParams.get('priv') === '1' });
+    room.accounts = accounts;
+    rooms.set(name, room);
+  }
+  const cap = room.duel && room.phase !== 'lobby' && !room.private ? DUEL_MAX_HUMANS : MAX_HUMANS_PER_ROOM;
+  if (room.humanCount() >= cap) {
+    ws.close(4000, room.duel ? 'Duel complet (4 joueurs max).' : 'Salle pleine (16 joueurs max).');
     return;
   }
   let player = null;

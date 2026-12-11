@@ -66,6 +66,18 @@ de Call of Duty et Fortnite, autour d'une mécanique originale : **la Seigneurie
 - **Pas de réapparition** : une fois éliminé, tu regardes la fin de la partie (clic ou tap pour changer de joueur). Si tu arrives après le début, tu regardes la partie en cours et tu joues à la suivante.
 - **Le dernier survivant est couronné.** XP : victoire +400, top 3 +150. Deux nouveaux défis du jour : « Gagne une Final Battle » et « Finis 2 fois dans le top 3 ».
 
+## Nouveautés v0.7 — « Escouades & Seigneurs »
+
+- **Écrans de chargement** : écran de démarrage pendant le téléchargement du jeu, puis écran de chargement à chaque entrée en partie et à chaque changement de carte (nom de la carte, étapes, astuce de jeu).
+- **🪖 Final Battle en escouades** : Battle Royale par équipes de 3 (2 ou 4 en salon privé). Tes potes sont automatiquement dans ton escouade. À 0 PV tu tombes **à terre** : rampe vers un coéquipier, il te relève en restant 4 s à côté de toi. Si toute l'escouade est à terre, elle est éliminée.
+- **Le trône dans la Final Battle** : celui qui le prend gagne la couronne et les pouvoirs (frappe royale, radar)… mais tout le monde le voit.
+- **🔒 Salons privés** : un bouton crée un salon avec un code à 5 caractères. Le **chef du salon** choisit le mode, la carte (ou la rotation), le nombre de bots et la taille des escouades, puis lance la partie. Après chaque manche, retour au salon.
+- **🏅 Duel de Seigneurs classé** : 2 contre 2 autour du trône (100 de tribut). Avec un compte, chaque duel fait monter ou descendre ta cote (Elo) : Bronze, Argent, Or, Platine, Diamant, Légende. Saison mensuelle et classement « Duel classé » dans le classement mondial. Contre des bots seulement, la cote bouge beaucoup moins.
+- **Nouvelles armes** : fusil à pompe *Tonnerre* (touche 4), pistolet *Dague* (5), lance-roquettes *Bélier* (6, seulement dans la Final Battle). Dans la Final Battle, on commence au pistolet.
+- **Armure** à ramasser dans la Final Battle (gilet bleu, +50, encaisse les deux tiers des dégâts).
+- **Nouvelle carte : Port de Minuit** (nuit, pluie, conteneurs, lampadaires).
+- Nouveaux défis du jour (relever des coéquipiers, gagner des duels, roquettes, fusil à pompe).
+
 ## Droits et licences
 
 Le jeu est la propriété de lenouarrr18-cell (voir [LICENSE](LICENSE)). Il utilise three.js et ws, sous licence MIT ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).

@@ -41,8 +41,12 @@ export class Input {
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => { this.keys.clear(); this.mouseFire = false; this.mouseAim = false; });
 
+    // Certains navigateurs envoient un énorme saut de souris juste après le verrouillage : on l'ignore.
+    let lockedAt = 0;
+    document.addEventListener('pointerlockchange', () => { lockedAt = performance.now(); });
     document.addEventListener('mousemove', (e) => {
       if (document.pointerLockElement !== canvas) return;
+      if (performance.now() - lockedAt < 150 || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
       this.lookX += e.movementX;
       this.lookY += e.movementY;
     });

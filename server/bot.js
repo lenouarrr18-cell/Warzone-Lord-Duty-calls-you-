@@ -75,7 +75,7 @@ export class BotBrain {
       const yawTo = Math.atan2(-(q.x - b.x), -(q.z - b.z));
       const inFov = Math.abs(angleDiff(b.yaw, yawTo)) < 1.1 || dist < 12 || q.id === this.target;
       if (!inFov || !this.canSee(room, b, q)) continue;
-      const score = dist * (q.id === room.lordId ? 0.5 : 1) * (q.isBot ? 1.3 : 1);
+      const score = dist * (q.id === room.lordId ? 0.5 : 1) * (q.isBot ? 1.3 : 1) * (q.downed ? 2.5 : 1);
       if (score < bestScore) { bestScore = score; best = q; }
     }
     const newTarget = best ? best.id : null;
@@ -91,7 +91,19 @@ export class BotBrain {
       // Waypoint hors de la prochaine zone, ou butin déjà ramassé : on change de plan.
       stale = Math.hypot(this.waypoint.x - z.x, this.waypoint.z - z.z) > z.r + 1 || (this.lootId && !room.br.loot.has(this.lootId));
     }
-    if (!this.waypoint || reached || stale) this.pickWaypoint(room, b);
+    // Escouades : aller relever un coéquipier à terre s'il n'y a pas d'ennemi en vue.
+    if (room.squads && !best) {
+      let mate = null;
+      let md = 35;
+      for (const q of room.players.values()) {
+        if (q === b || q.team !== b.team || !q.alive || !q.downed) continue;
+        const d = Math.hypot(q.x - b.x, q.z - b.z);
+        if (d < md) { md = d; mate = q; }
+      }
+      if (mate) { this.waypoint = { x: mate.x, z: mate.z, revive: true }; this.lootId = null; return; }
+    }
+    if (this.waypoint?.revive && reached) return; // on reste à côté pendant la réanimation
+    if (!this.waypoint || reached || stale || this.waypoint.revive) this.pickWaypoint(room, b);
   }
 
   // Battle Royale : rester dans la zone et ramasser du butin.
@@ -106,7 +118,8 @@ export class BotBrain {
       let best = null;
       let bd = 28;
       for (const l of br.loot.values()) {
-        const useful = (l.k === 'med' && b.hp < 90) || (l.k === 'nade' && b.nades < C.NADE_MAX) || ((l.k === 'rifle' || l.k === 'sniper') && !b.owned.includes(l.k));
+        const useful = (l.k === 'med' && b.hp < 90) || (l.k === 'nade' && b.nades < C.NADE_MAX) || (l.k === 'armor' && b.armor < C.ARMOR_MAX)
+          || (['rifle', 'sniper', 'smg', 'shotgun'].includes(l.k) && !b.owned.includes(l.k));
         if (!useful || Math.hypot(l.x - z.x, l.z - z.z) > z.r) continue;
         const d = Math.hypot(l.x - b.x, l.z - b.z);
         if (d < bd) { bd = d; best = l; }
@@ -174,6 +187,24 @@ export class BotBrain {
   }
 
   update(room, b, dt, t) {
+    if (b.downed) {
+      // À terre : on rampe vers le coéquipier debout le plus proche.
+      let mate = null;
+      let md = Infinity;
+      for (const q of room.players.values()) {
+        if (q === b || q.team !== b.team || !q.alive || q.downed) continue;
+        const d = Math.hypot(q.x - b.x, q.z - b.z);
+        if (d < md) { md = d; mate = q; }
+      }
+      let mx = 0, mz = 0;
+      if (mate && md > 1.2) {
+        mx = ((mate.x - b.x) / md) * C.DOWN_SPEED;
+        mz = ((mate.z - b.z) / md) * C.DOWN_SPEED;
+        b.yaw = Math.atan2(-(mate.x - b.x), -(mate.z - b.z));
+      }
+      stepPhysics(b, room.map.boxes, dt, mx, mz, false);
+      return;
+    }
     if (t >= this.nextThink) {
       this.nextThink = t + 140 + Math.random() * 120;
       this.think(room, b, t);
@@ -209,10 +240,15 @@ export class BotBrain {
         // Précision qui se dégrade nettement avec la distance (équitable pour les joueurs mobiles).
         const spread = 0.05 - this.skill * 0.03 + dist * 0.0009;
         const d = dirFromAngles(b.yaw + gauss() * spread, b.pitch + gauss() * spread);
-        if (room.br) {
-          // Meilleure arme possédée selon la distance.
-          b.weapon = dist > 40 && b.owned.includes('sniper') ? 'sniper' : b.owned.includes('rifle') ? 'rifle' : b.owned.includes('sniper') && dist > 20 ? 'sniper' : 'smg';
-        } else b.weapon = this.weapon;
+        // Meilleure arme possédée selon la distance (jamais le lance-roquettes).
+        const has = (w) => b.owned.includes(w);
+        if (dist < 9 && has('shotgun')) b.weapon = 'shotgun';
+        else if (dist > 40 && has('sniper')) b.weapon = 'sniper';
+        else if (has(this.weapon)) b.weapon = this.weapon;
+        else if (has('rifle')) b.weapon = 'rifle';
+        else if (has('smg')) b.weapon = 'smg';
+        else if (has('sniper') && dist > 20) b.weapon = 'sniper';
+        else b.weapon = has('pistol') ? 'pistol' : b.owned[0];
         room.tryFire(b, [ex, ey, ez], d, null);
         // Grenade de temps en temps à moyenne distance.
         if (flat > 8 && flat < 18 && b.nades > 0 && Math.random() < 0.015) {

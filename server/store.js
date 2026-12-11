@@ -18,6 +18,10 @@ CREATE TABLE IF NOT EXISTS accounts (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS accounts_xp ON accounts (xp DESC);
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS rating INTEGER NOT NULL DEFAULT 1000;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS rgames INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS rseason TEXT;
+CREATE INDEX IF NOT EXISTS accounts_rating ON accounts (rseason, rating DESC);
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -33,6 +37,7 @@ CREATE TABLE IF NOT EXISTS friends (
 const PUBLIC = (r) => r && ({
   id: r.id, name: r.name, xp: r.xp, kills: r.kills, wins: r.wins, skin: r.skin,
   daily: r.daily ?? null, pass: r.pass,
+  rating: r.rating ?? 1000, rgames: r.rgames ?? 0, rseason: r.rseason ?? null,
 });
 
 class PgStore {
@@ -58,9 +63,15 @@ class PgStore {
   async byName(name) { return PUBLIC((await this.q('SELECT * FROM accounts WHERE name_lower = $1', [name.toLowerCase()]))[0]); }
   async byId(id) { return PUBLIC((await this.q('SELECT * FROM accounts WHERE id = $1', [id]))[0]); }
   async saveProgress(a) {
-    await this.q('UPDATE accounts SET xp = $2, kills = $3, wins = $4, skin = $5, daily = $6 WHERE id = $1', [a.id, a.xp, a.kills, a.wins, a.skin, JSON.stringify(a.daily ?? null)]);
+    await this.q(
+      'UPDATE accounts SET xp = $2, kills = $3, wins = $4, skin = $5, daily = $6, rating = $7, rgames = $8, rseason = $9 WHERE id = $1',
+      [a.id, a.xp, a.kills, a.wins, a.skin, JSON.stringify(a.daily ?? null), a.rating ?? 1000, a.rgames ?? 0, a.rseason ?? null],
+    );
   }
   async top(n) { return (await this.q('SELECT * FROM accounts ORDER BY xp DESC, id ASC LIMIT $1', [n])).map(PUBLIC); }
+  async topRated(n, season) {
+    return (await this.q('SELECT * FROM accounts WHERE rseason = $1 AND rgames > 0 ORDER BY rating DESC, id ASC LIMIT $2', [season, n])).map(PUBLIC);
+  }
   async rankOf(xp) { return Number((await this.q('SELECT COUNT(*) AS c FROM accounts WHERE xp > $1', [xp]))[0].c) + 1; }
   async createSession(hash, accountId, expires) {
     await this.q('INSERT INTO sessions (token_hash, account_id, expires_at) VALUES ($1, $2, $3)', [hash, accountId, new Date(expires)]);
@@ -116,10 +127,14 @@ class FileStore {
   async saveProgress(a) {
     const r = this.acc(a.id);
     if (!r) return;
-    Object.assign(r, { xp: a.xp, kills: a.kills, wins: a.wins, skin: a.skin, daily: a.daily ?? null });
+    Object.assign(r, { xp: a.xp, kills: a.kills, wins: a.wins, skin: a.skin, daily: a.daily ?? null, rating: a.rating ?? 1000, rgames: a.rgames ?? 0, rseason: a.rseason ?? null });
     this.flush();
   }
   async top(n) { return [...this.d.accounts].sort((x, y) => y.xp - x.xp || x.id - y.id).slice(0, n).map(PUBLIC); }
+  async topRated(n, season) {
+    return this.d.accounts.filter((a) => a.rseason === season && a.rgames > 0)
+      .sort((x, y) => (y.rating ?? 1000) - (x.rating ?? 1000) || x.id - y.id).slice(0, n).map(PUBLIC);
+  }
   async rankOf(xp) { return this.d.accounts.filter((a) => a.xp > xp).length + 1; }
   async createSession(hash, accountId, expires) {
     const now = Date.now();

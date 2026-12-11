@@ -14,7 +14,8 @@ export class Hud {
       nades: $('nades'), powers: $('powers'), pStrike: $('p-strike'), pRadar: $('p-radar'),
       dmgdir: $('dmgdir'), tStrike: $('t-strike'), tRadar: $('t-radar'), tNade: $('t-nade'),
       teamScore: $('team-score'), ts0: $('ts0'), ts1: $('ts1'), tsBar0: $('ts-bar0'), tsBar1: $('ts-bar1'),
-      xpPop: $('xp-pop'), chatMenu: $('chat-menu'),
+      xpPop: $('xp-pop'), chatMenu: $('chat-menu'), armor: $('armor-bar'), armorFill: $('armor-fill'),
+      downed: $('downed'), downedFill: $('downed-fill'), downedTxt: $('downed-txt'),
     };
     this.cache = {};
     this.bannerTimer = null;
@@ -53,11 +54,12 @@ export class Hud {
       // Battle Royale : survivants et zone à la place du trône.
       const [alive, , , , , , , shrinking, secs, phase] = br;
       const zoneTxt = shrinking ? `⚠ LA ZONE SE RESSERRE (${secs} s)` : phase === 0 ? `ZONE DANS ${secs} s` : `PROCHAINE ZONE DANS ${secs} s`;
-      label = game.ph === 'end' ? 'FIN DE LA FINAL BATTLE' : `🪂 ${alive} EN VIE · ${zoneTxt}`;
+      const lordTxt = lord ? ` · 👑 ${game.l === myId ? 'TU ES SEIGNEUR' : lord.name}` : '';
+      label = game.ph === 'end' ? 'FIN DE LA FINAL BATTLE' : `🪂 ${alive} ${game.sq ? 'ESCOUADE' + (alive > 1 ? 'S' : '') : ''} EN VIE · ${zoneTxt}${lordTxt}`.replace('  ', ' ');
     }
 
     // Score des équipes
-    this.set('teamMode', teamMode, (v) => this.el.teamScore.classList.toggle('hidden', !v));
+    this.set('teamMode', teamMode && !!game.ts, (v) => this.el.teamScore.classList.toggle('hidden', !v));
     if (teamMode && game.ts) {
       this.set('ts', game.ts.join(':'), () => {
         this.el.ts0.textContent = game.ts[0];
@@ -81,10 +83,12 @@ export class Hud {
     if (!top.some((p) => p.id === myId)) { const mine = roster.get(myId); if (mine) top.push(mine); }
     const lbKey = top.map((p) => `${p.id}:${p.tribute}:${p.id === game.l}:${p.level}`).join('|') + teamMode + !!br;
     this.set('lb', lbKey, () => {
-      this.el.leaderboard.innerHTML = `<div class="lb-title">${br ? 'ÉLIMINATIONS · le dernier debout gagne' : teamMode ? `TRIBUT D'ÉQUIPE · ${winTribute} pour gagner` : `TRIBUT · ${winTribute} pour gagner`}</div>` + top.map((p) => `
+      const title = br ? (game.sq ? 'ÉLIMINATIONS · la dernière escouade gagne' : 'ÉLIMINATIONS · le dernier debout gagne')
+        : s.duel ? `⚔ DUEL DE SEIGNEURS · ${winTribute} pour gagner` : teamMode ? `TRIBUT D'ÉQUIPE · ${winTribute} pour gagner` : `TRIBUT · ${winTribute} pour gagner`;
+      this.el.leaderboard.innerHTML = `<div class="lb-title">${title}</div>` + top.map((p) => `
         <div class="lb-row${p.id === myId ? ' me' : ''}">
           <span class="dot" style="background:${p.color}"></span>
-          <span class="lb-name">${p.id === game.l ? '👑 ' : ''}${p.bot ? '' : `<em>${p.level}</em> `}${esc(p.name)}${p.acc ? ' <span class="acc-tag">✓</span>' : ''}${p.bot ? ' <i>bot</i>' : ''}</span>
+          <span class="lb-name">${p.id === game.l ? '👑 ' : ''}${game.sq && p.team === myTeam && p.id !== myId ? '🔷 ' : ''}${p.bot ? '' : `<em>${p.level}</em> `}${esc(p.name)}${p.acc ? ' <span class="acc-tag">✓</span>' : ''}${p.bot ? ' <i>bot</i>' : ''}</span>
           <span class="lb-bar"><span style="width:${Math.min(100, (p.tribute / (teamMode ? winTribute / 3 : winTribute)) * 100)}%;background:${p.color}"></span></span>
           <span class="lb-val">${p.tribute}</span>
         </div>`).join('');
@@ -108,6 +112,21 @@ export class Hud {
       this.el.hpText.textContent = Math.max(0, Math.round(v));
     });
     this.set('wname', weapon.name, (v) => { this.el.weaponName.textContent = v; });
+    // Armure (Final Battle) et état « à terre » (escouades).
+    const ar = Math.round(me.armor ?? 0);
+    this.set('armor', ar, (v) => {
+      this.el.armor.classList.toggle('hidden', v <= 0);
+      this.el.armorFill.style.width = `${v}%`;
+    });
+    this.set('downed', !!me.downed, (v) => this.el.downed.classList.toggle('hidden', !v));
+    if (me.downed) {
+      const rv = me.revive ?? 0;
+      this.set('dfill', `${Math.round(me.hp)}:${rv}`, () => {
+        this.el.downedFill.style.width = `${rv || Math.max(0, me.hp)}%`;
+        this.el.downedFill.classList.toggle('rev', rv > 0);
+        this.el.downedTxt.textContent = rv > 0 ? `⛑ Un coéquipier te relève… ${rv}%` : 'Rampe vers un coéquipier : il te relève en restant à côté de toi';
+      });
+    }
     const ammoTxt = s.reloading ? 'RECHARGE…' : `${me.ammo[weapon.id]} / ${weapon.mag}`;
     this.set('ammo', ammoTxt, (v) => {
       this.el.ammo.textContent = v;

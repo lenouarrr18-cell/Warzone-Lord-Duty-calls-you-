@@ -1,7 +1,7 @@
 // Progression partagée client/serveur : XP, niveaux, titres et défis du jour.
 import { mulberry32 } from './rng.js';
 
-export const XP = { kill: 100, head: 25, regicide: 200, crown: 150, win: 400, round: 100, top3: 150 };
+export const XP = { kill: 100, head: 25, regicide: 200, crown: 150, win: 400, round: 100, top3: 150, revive: 75, duelwin: 150 };
 const TITLES = [[1, 'Recrue'], [3, 'Soldat'], [6, 'Sergent'], [10, 'Chevalier'], [15, 'Baron'], [20, 'Vicomte'], [26, 'Comte'], [33, 'Marquis'], [40, 'Duc'], [50, 'Roi']];
 
 export const xpForLevel = (l) => 300 + 120 * l; // XP pour passer du niveau l au niveau l+1
@@ -35,7 +35,36 @@ export const POOL = [
   { ev: 'win', n: 1, text: 'Gagne une manche', xp: 500 },
   { ev: 'brwin', n: 1, text: 'Gagne une Final Battle (Battle Royale)', xp: 600 },
   { ev: 'top3', n: 2, text: 'Finis 2 fois dans le top 3 d\'une Final Battle', xp: 400 },
+  { ev: 'revive', n: 3, text: 'Relève 3 coéquipiers en escouade', xp: 400 },
+  { ev: 'duelwin', n: 2, text: 'Gagne 2 Duels de Seigneurs', xp: 500 },
+  { ev: 'rocket', n: 2, text: 'Élimine 2 ennemis au lance-roquettes', xp: 400 },
+  { ev: 'shotgun', n: 4, text: 'Fais 4 éliminations au fusil à pompe', xp: 350 },
 ];
+
+// ---------- Duel de Seigneurs classé ----------
+export const RATING_START = 1000;
+export const TIERS = [
+  { min: 0, name: 'Bronze', icon: '🥉' },
+  { min: 1100, name: 'Argent', icon: '🥈' },
+  { min: 1250, name: 'Or', icon: '🥇' },
+  { min: 1400, name: 'Platine', icon: '💠' },
+  { min: 1550, name: 'Diamant', icon: '💎' },
+  { min: 1700, name: 'Légende', icon: '🔥' },
+];
+export function tierOf(rating) {
+  let t = TIERS[0];
+  for (const x of TIERS) if (rating >= x.min) t = x;
+  const i = TIERS.indexOf(t);
+  const next = TIERS[i + 1];
+  return { ...t, index: i, next: next ? next.min : null };
+}
+// Saison classée = le mois en cours (UTC).
+export const season = () => new Date().toISOString().slice(0, 7);
+// Variation Elo : ma moyenne contre celle des adversaires.
+export function eloDelta(mine, theirs, won, k = 32) {
+  const expected = 1 / (1 + 10 ** ((theirs - mine) / 400));
+  return Math.round(k * ((won ? 1 : 0) - expected));
+}
 
 export function today() {
   return new Date().toISOString().slice(0, 10);

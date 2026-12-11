@@ -41,6 +41,7 @@ function boxesOverlap2D(a, b, margin) {
 export const MAPS = [
   { id: 0, name: 'Forteresse du Crépuscule', seed: 1337, theme: 'dusk', buildings: 26, bMin: 5, bRange: 8, bHigh: 8, covers: 70, lowWall: 0.35 },
   { id: 1, name: 'Citadelle des Neiges', seed: 4242, theme: 'snow', buildings: 38, bMin: 4, bRange: 5, bHigh: 6, covers: 95, lowWall: 0.55 },
+  { id: 2, name: 'Port de Minuit', seed: 9031, theme: 'night', buildings: 44, bMin: 3, bRange: 4, bHigh: 3, covers: 80, lowWall: 0.4, containers: true },
 ];
 
 const BUILT = new Map();
@@ -99,12 +100,21 @@ export function buildMap(seed, def = MAPS[0]) {
   // Bâtiments.
   const buildings = [];
   for (let tries = 0; tries < 500 && buildings.length < def.buildings; tries++) {
-    const w = def.bMin + Math.floor(rnd() * def.bRange);
-    const d = def.bMin + Math.floor(rnd() * def.bRange);
-    const h = 4 + Math.floor(rnd() * def.bHigh);
+    let w = def.bMin + Math.floor(rnd() * def.bRange);
+    let d = def.bMin + Math.floor(rnd() * def.bRange);
+    let h = 4 + Math.floor(rnd() * def.bHigh);
+    let kind = 'building';
+    if (def.containers && rnd() < 0.6) {
+      // Conteneurs du port : longs, bas, parfois empilés (on grimpe dessus par les caisses).
+      kind = 'container';
+      w = 6 + Math.floor(rnd() * 3) * 2;
+      d = 2.6;
+      h = rnd() < 0.3 ? 5.2 : 2.6;
+      if (rnd() < 0.5) [w, d] = [d, w];
+    }
     const cx = (rnd() * 2 - 1) * (H - 8);
     const cz = (rnd() * 2 - 1) * (H - 8);
-    const b = { min: [cx - w / 2, 0, cz - d / 2], max: [cx + w / 2, h, cz + d / 2], kind: 'building', tint: Math.floor(rnd() * 4) };
+    const b = { min: [cx - w / 2, 0, cz - d / 2], max: [cx + w / 2, h, cz + d / 2], kind, tint: Math.floor(rnd() * 4) };
     if (boxesOverlap2D(b, fortZone, 0)) continue;
     if (nearSpawn(b, 4)) continue;
     if (buildings.some((o) => boxesOverlap2D(b, o, 4.5))) continue;

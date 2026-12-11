@@ -306,3 +306,73 @@ body.touch #killfeed { left: calc(max(10px, env(safe-area-inset-left)) + 54px); 
 #zone-warn::after { content: ''; position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 120px 40px rgba(40, 110, 255, 0.45); }
 @keyframes zwarn { from { opacity: 0.75; } to { opacity: 1; } }
 body.touch #zone-warn { font-size: 11px; top: 30%; }
+
+/* ---------- v0.7 : chargement, salon privé, escouades, armure ---------- */
+#boot, #loading { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: radial-gradient(ellipse at 50% 40%, #232836, #0b0c10 75%); transition: opacity 0.4s; touch-action: auto; }
+#boot.fade, #loading.fade { opacity: 0; pointer-events: none; }
+.boot-card, .load-card { width: min(460px, 100%); text-align: center; }
+.boot-logo { font-size: 54px; font-weight: 900; letter-spacing: 8px; background: linear-gradient(#ffe9a0, #d49a1f);
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: bootpulse 1.6s ease-in-out infinite alternate; }
+.boot-sub { color: #e74c3c; font-weight: 900; letter-spacing: 8px; font-size: 14px; margin-bottom: 26px; }
+@keyframes bootpulse { from { filter: drop-shadow(0 0 0 rgba(245,197,66,0)); } to { filter: drop-shadow(0 0 18px rgba(245,197,66,0.45)); } }
+.load-bar { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.1); overflow: hidden; margin: 14px 0 10px; }
+.load-bar span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #d49a1f, #ffe37a); border-radius: 4px; transition: width 0.35s ease-out; }
+#boot .load-bar span { width: 30%; animation: bootbar 1.4s ease-in-out infinite; }
+#boot.ready .load-bar span { width: 100% !important; animation: none; }
+@keyframes bootbar { 0% { margin-left: -30%; } 100% { margin-left: 100%; } }
+#boot-step { color: #b8b2a3; font-size: 13px; letter-spacing: 1px; }
+.load-mode { color: var(--gold); font-weight: 900; letter-spacing: 2px; font-size: 13px; text-transform: uppercase; }
+#load-map { font-size: 30px; font-weight: 900; margin-top: 6px; text-shadow: 0 2px 12px #000; }
+.load-steps { list-style: none; text-align: left; display: inline-block; font-size: 14px; color: #8c8778; }
+.load-steps li { padding: 3px 0; }
+.load-steps li.done { color: #7fe08a; }
+.load-steps li.done::before { content: '✔ '; }
+.load-steps li.now { color: #fff; }
+.load-steps li.now::before { content: '⏳ '; }
+.load-steps li.todo::before { content: '○ '; }
+.load-tip { margin-top: 18px; padding: 10px 14px; border-radius: 10px; background: rgba(245,197,66,0.08); border: 1px solid rgba(245,197,66,0.25);
+  color: #e6dcc8; font-size: 14px; line-height: 1.45; }
+
+#lobby { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 16px; overflow-y: auto;
+  background: radial-gradient(ellipse at center, rgba(20,22,26,0.45), rgba(10,11,14,0.92)); touch-action: auto; }
+.lobby-card { width: min(520px, 100%); background: rgba(14,16,20,0.9); border: 1px solid rgba(245,197,66,0.4); border-radius: 16px; padding: 20px; }
+.lobby-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.lobby-head small { color: #a9a290; letter-spacing: 1px; font-size: 11px; }
+#lobby-code { font-size: 34px; font-weight: 900; letter-spacing: 6px; color: var(--gold); text-transform: uppercase; user-select: text; -webkit-user-select: text; }
+.lobby-head .ghost { width: auto; margin: 0; padding: 10px 12px; font-size: 13px; }
+#lobby-players { display: grid; gap: 6px; margin-bottom: 14px; }
+.lp { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.05); font-size: 14px; }
+.lp em { font-style: normal; font-size: 11px; font-weight: 900; background: var(--gold); color: #1a1305; border-radius: 4px; padding: 0 5px; }
+.lp .host { margin-left: auto; color: var(--gold); font-size: 12px; font-weight: 700; }
+.lp .sq { font-size: 11px; font-weight: 800; border-radius: 4px; padding: 1px 6px; color: #111; }
+#lobby-cfg { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#lobby-cfg label { font-size: 11px; color: #b8b2a3; text-transform: uppercase; letter-spacing: 1px; }
+#lobby-cfg select { display: block; width: 100%; margin-top: 4px; padding: 10px; border-radius: 8px; border: 1px solid #3a3f48; background: #1d2026; color: #fff; font: inherit; font-size: 14px; }
+#lobby-cfg select:disabled { opacity: 0.75; }
+.lobby-card .btns { display: flex; gap: 8px; margin-top: 14px; }
+.lobby-card .btns button { flex: 1; margin: 0; }
+#lobby-start:disabled { filter: grayscale(1); opacity: 0.6; cursor: default; }
+.hint { color: #a9a290; font-size: 13px; margin-top: 10px; }
+
+#armor-bar { position: absolute; left: 12px; bottom: calc(100% + 4px); width: 200px; height: 6px; background: rgba(255,255,255,0.12); border-radius: 3px; overflow: hidden; }
+#armor-fill { height: 100%; width: 0; background: #4d8bff; transition: width 0.2s; }
+body.touch #armor-bar { width: 90px; height: 5px; left: 8px; }
+#downed { position: absolute; left: 50%; bottom: 22%; transform: translateX(-50%); text-align: center; padding: 10px 16px; border-radius: 12px;
+  background: rgba(80,0,0,0.55); border: 1px solid rgba(255,80,80,0.5); min-width: 280px; }
+#downed b { font-size: 20px; letter-spacing: 2px; color: #ff6b6b; }
+#downed .dbar { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.12); overflow: hidden; margin: 8px 0 6px; }
+#downed-fill { display: block; height: 100%; background: #ff3b30; transition: width 0.2s; }
+#downed-fill.rev { background: #4cd964; }
+#downed small { color: #f0d6d6; font-size: 12px; }
+.rank-line { margin-top: 6px; font-size: 13px; color: #e6dcc8; }
+.rank-line b { color: var(--gold); }
+.tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+.tabs button { flex: 1; padding: 8px; border-radius: 8px; background: rgba(255,255,255,0.06); color: #cfc6b0; font-weight: 700; font-size: 13px; }
+.tabs button.on { background: var(--gold); color: #1a1305; }
+@media (max-height: 500px) {
+  #lobby-code { font-size: 24px; }
+  .lobby-card { padding: 14px; }
+  #downed { bottom: 30%; min-width: 220px; padding: 6px 10px; }
+  #load-map { font-size: 22px; }
+}

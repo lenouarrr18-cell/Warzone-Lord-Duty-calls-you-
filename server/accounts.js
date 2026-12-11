@@ -1,7 +1,7 @@
 // Comptes joueurs : inscription, connexion, classement mondial, amis, et XP comptée par le serveur.
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { levelInfo, XP, trackDaily, dailyList, today } from '../shared/progression.js';
+import { levelInfo, XP, trackDaily, dailyList, today, season, tierOf, RATING_START } from '../shared/progression.js';
 import { SKINS } from '../shared/constants.js';
 
 const scrypt = promisify(crypto.scrypt);
@@ -34,12 +34,27 @@ function limited(ip, max = 20, windowMs = 10 * 60 * 1000) {
   return arr.length > max;
 }
 
+// Nouvelle saison classée (chaque mois) : la cote se rapproche de moitié de 1000.
+function ensureSeason(a) {
+  const s = season();
+  if (a.rseason === s) return;
+  if (a.rseason) a.rating = Math.round(RATING_START + ((a.rating ?? RATING_START) - RATING_START) / 2);
+  else a.rating = a.rating ?? RATING_START;
+  a.rgames = 0;
+  a.rseason = s;
+}
+
 function publicProfile(a, extra = {}) {
   const info = levelInfo(a.xp);
   const daily = a.daily?.date === today() ? a.daily : { date: today(), progress: [0, 0, 0] };
+  const fresh = a.rseason !== season();
+  const rating = fresh ? Math.round(RATING_START + ((a.rating ?? RATING_START) - RATING_START) / (a.rseason ? 2 : 1)) : a.rating;
+  const tier = tierOf(rating);
   return {
     name: a.name, xp: a.xp, kills: a.kills, wins: a.wins, skin: a.skin,
-    level: info.level, title: info.title, daily, ...extra,
+    level: info.level, title: info.title, daily,
+    rating, rgames: fresh ? 0 : a.rgames ?? 0, tier: tier.name, tierIcon: tier.icon, tierNext: tier.next, season: season(),
+    ...extra,
   };
 }
 
@@ -111,6 +126,21 @@ export class Accounts {
     return { t: 'xp', lines, challenges, up: after > before ? after : 0, profile: publicProfile(acc) };
   }
 
+  // Duel de Seigneurs : variation de cote après une partie classée.
+  rate(acc, delta) {
+    ensureSeason(acc);
+    const before = tierOf(acc.rating);
+    acc.rating = Math.max(0, acc.rating + delta);
+    acc.rgames = (acc.rgames ?? 0) + 1;
+    this.save(acc);
+    const after = tierOf(acc.rating);
+    return {
+      t: 'rank', delta, rating: acc.rating, tier: after.name, icon: after.icon, next: after.next,
+      up: after.index > before.index ? 1 : after.index < before.index ? -1 : 0, profile: publicProfile(acc),
+    };
+  }
+  ratingOf(acc) { ensureSeason(acc); return acc.rating; }
+
   skinFor(acc, wanted) {
     const lvl = levelInfo(acc.xp).level;
     const s = Math.floor(Number(wanted) || 0);
@@ -168,6 +198,17 @@ export class Accounts {
         const acc = await auth();
         if (!acc) return send(401, { error: 'Session expirée.' });
         return send(200, { profile: publicProfile(acc, { rank: await this.store.rankOf(acc.xp) }) });
+      }
+      if (p === '/api/leaderboard' && url.searchParams.get('kind') === 'ranked') {
+        await this.flushAll();
+        const top = await this.store.topRated(50, season());
+        return send(200, {
+          season: season(),
+          list: top.map((a) => {
+            const t = tierOf(a.rating);
+            return { name: a.name, rating: a.rating, games: a.rgames, tier: t.name, icon: t.icon, level: levelInfo(a.xp).level, online: this.online.has(a.id) };
+          }),
+        });
       }
       if (p === '/api/leaderboard') {
         await this.flushAll();

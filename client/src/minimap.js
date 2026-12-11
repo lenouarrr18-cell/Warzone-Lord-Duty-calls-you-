@@ -4,7 +4,7 @@ import { CAPTURE_RADIUS } from '../../shared/constants.js';
 
 const KIND_COLORS = {
   boundary: '#2a2c30', wall: '#b9ad97', tower: '#d8cbb0', stair: '#9c917e',
-  building: '#5d6168', crate: '#7a6142', lowwall: '#6d706a',
+  building: '#5d6168', crate: '#7a6142', lowwall: '#6d706a', container: '#8a5a48',
 };
 
 export class Minimap {
@@ -29,7 +29,7 @@ export class Minimap {
     const off = document.createElement('canvas');
     off.width = off.height = size;
     const g = off.getContext('2d');
-    g.fillStyle = this.map.theme === 'snow' ? '#cdd6e0' : '#3d3f2e';
+    g.fillStyle = { snow: '#cdd6e0', night: '#23262d' }[this.map.theme] ?? '#3d3f2e';
     g.fillRect(0, 0, size, size);
     const k = size / (MAP_HALF * 2);
     for (const b of this.map.boxes) {

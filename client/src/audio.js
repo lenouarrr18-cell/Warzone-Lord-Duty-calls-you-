@@ -58,21 +58,27 @@ export class Sfx {
     const t = this.ctx.currentTime;
     const vol = 1 / (1 + dist * 0.06);
     if (vol < 0.03) return;
-    const sniper = kind === 'sniper';
+    // Profil de chaque arme : filtre, volume et durée du souffle, fréquence du « boum ».
+    const P = {
+      sniper: [1600, 0.9, 0.45, 110, 0.8, 0.3],
+      shotgun: [1300, 1, 0.38, 90, 0.9, 0.28],
+      pistol: [3800, 0.5, 0.1, 210, 0.35, 0.09],
+      rocket: [900, 0.7, 0.6, 70, 0.6, 0.5],
+    }[kind] ?? [3200, 0.55, 0.14, 160, 0.45, 0.12];
     const src = this.ctx.createBufferSource();
     src.buffer = this.noise;
-    src.playbackRate.value = 0.8 + Math.random() * 0.3;
+    src.playbackRate.value = (kind === 'rocket' ? 0.5 : 0.8) + Math.random() * 0.3;
     const f = this.ctx.createBiquadFilter();
     f.type = 'lowpass';
-    f.frequency.value = (sniper ? 1600 : 3200) / (1 + dist * 0.02);
+    f.frequency.value = P[0] / (1 + dist * 0.02);
     src.connect(f);
-    this.env(f, t, (sniper ? 0.9 : 0.55) * vol, sniper ? 0.45 : 0.14);
-    src.start(t, Math.random() * 0.5, 0.5);
+    this.env(f, t, P[1] * vol, P[2]);
+    src.start(t, Math.random() * 0.5, 0.7);
     const o = this.ctx.createOscillator();
-    o.frequency.setValueAtTime(sniper ? 110 : 160, t);
+    o.frequency.setValueAtTime(P[3], t);
     o.frequency.exponentialRampToValueAtTime(40, t + 0.15);
-    this.env(o, t, (sniper ? 0.8 : 0.45) * vol, sniper ? 0.3 : 0.12);
-    o.start(t); o.stop(t + 0.35);
+    this.env(o, t, P[4] * vol, P[5]);
+    o.start(t); o.stop(t + 0.55);
   }
 
   tone(freq, dur, type = 'square', vol = 0.15, when = 0) {

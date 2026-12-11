@@ -17,6 +17,16 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Écran de démarrage : visible pendant le téléchargement du jeu -->
+  <div id="boot">
+    <div class="boot-card">
+      <div class="boot-logo">DEKIZONE</div>
+      <div class="boot-sub">THE FINAL BATTLE</div>
+      <div class="load-bar"><span id="boot-fill"></span></div>
+      <div id="boot-step">Chargement du jeu…</div>
+      <noscript><p>Active JavaScript pour jouer.</p></noscript>
+    </div>
+  </div>
   <canvas id="game"></canvas>
 
   <div id="hud" class="hidden">
@@ -49,8 +59,14 @@
     <div id="banner"></div>
 
     <div id="vitals">
+      <div id="armor-bar" class="hidden"><div id="armor-fill"></div></div>
       <div id="hp-bar"><div id="hp-fill"></div></div>
       <span id="hp-text">100</span>
+    </div>
+    <div id="downed" class="hidden">
+      <b>🩸 À TERRE</b>
+      <div class="dbar"><span id="downed-fill"></span></div>
+      <small id="downed-txt"></small>
     </div>
     <div id="weapon-box">
       <div id="weapon-name"></div>
@@ -115,20 +131,31 @@
         <label class="mode"><input type="radio" name="mode" value="coop"><span><b>🤝 Potes contre bots</b><small>Toute la bande dans la même équipe</small></span></label>
         <label class="mode"><input type="radio" name="mode" value="teams"><span><b>⚔️ Équipes</b><small>Or contre Sang, trône en équipe</small></span></label>
         <label class="mode"><input type="radio" name="mode" value="ffa"><span><b>👑 Chacun pour soi</b><small>Un seul Seigneur, tout le monde contre tout le monde</small></span></label>
-        <label class="mode"><input type="radio" name="mode" value="br"><span><b>🪂 The Final Battle <em class="new">NOUVEAU</em></b><small>Battle Royale : ramasse des armes, la zone rétrécit, le dernier debout est couronné</small></span></label>
+        <label class="mode"><input type="radio" name="mode" value="br"><span><b>🪂 The Final Battle</b><small>Battle Royale solo : ramasse des armes, la zone rétrécit, le dernier debout est couronné</small></span></label>
+        <label class="mode"><input type="radio" name="mode" value="brsquad"><span><b>🪖 Final Battle en escouades <em class="new">NOUVEAU</em></b><small>Par équipes de 3 avec tes potes : à terre, ils peuvent te relever. Le trône donne les pouvoirs</small></span></label>
+        <label class="mode"><input type="radio" name="mode" value="duel"><span><b>🏅 Duel de Seigneurs <em class="new">CLASSÉ</em></b><small>2 contre 2 autour du trône · gagne des points et monte de Bronze à Légende</small></span></label>
       </fieldset>
       <button id="play">JOUER</button>
-      <button id="invite" class="ghost">Inviter des potes 🔗</button>
+      <div class="menu-row">
+        <button id="create-private" class="ghost">🔒 Créer un salon privé</button>
+        <button id="invite" class="ghost">Inviter des potes 🔗</button>
+      </div>
       <p id="menu-status"></p>
       <details class="howto">
         <summary>Comment jouer</summary>
         <p><b>Le but :</b> atteindre <b>150 de tribut</b>. Reste seul dans le cercle au centre de la forteresse
           pour <b>prendre le trône</b> et devenir <b>Seigneur</b> : tu gagnes du tribut chaque seconde (double si tu restes sur le trône).
           Mais tout le monde voit ta couronne… Tuer le Seigneur = <b>Régicide</b> (+20).</p>
-        <p><b>🪂 The Final Battle :</b> ramasse armes, soins et grenades en marchant dessus, reste dans la zone bleue qui rétrécit.
-          Pas de réapparition : le dernier debout gagne.</p>
+        <p><b>🪂 The Final Battle :</b> ramasse armes, soins, armure et grenades en marchant dessus, reste dans la zone bleue qui rétrécit.
+          Pas de réapparition : le dernier debout gagne. Le trône reste en jeu : le prendre donne la couronne et les pouvoirs… mais tout le monde te voit.</p>
+        <p><b>🪖 En escouades :</b> à 0 PV tu tombes <b>à terre</b> au lieu de mourir. Rampe vers un coéquipier :
+          s'il reste 4 s à côté de toi, il te relève. Si toute l'escouade est à terre, elle est éliminée.</p>
+        <p><b>🏅 Duel de Seigneurs :</b> 2 contre 2, 100 de tribut d'équipe pour gagner. Avec un compte, chaque duel fait monter ou descendre ta cote
+          (Bronze, Argent, Or, Platine, Diamant, Légende). Nouvelle saison chaque mois.</p>
+        <p><b>🔒 Salon privé :</b> tu reçois un code à donner à tes potes. Le chef du salon choisit le mode, la carte et les bots, puis lance la partie.</p>
+        <p><b>Armes :</b> 1 Fusil · 2 PM · 3 Sniper · 4 Fusil à pompe · 5 Pistolet · 6 Lance-roquettes (seulement dans la Final Battle).</p>
         <p class="pc"><b>PC :</b> ZQSD/WASD bouger · Souris viser · Clic gauche tirer · Clic droit viser/lunette ·
-          Maj sprint · Espace sauter · R recharger · G grenade · 1/2/3 ou molette changer d'arme · C messages rapides · B repère (équipe) · Tab scores · Échap pause.
+          Maj sprint · Espace sauter · R recharger · G grenade · 1 à 6 ou molette changer d'arme · C messages rapides · B repère (équipe) · Tab scores · Échap pause.
           Seigneur : F frappe royale (là où tu vises) · V radar</p>
         <p class="mobile"><b>Mobile :</b> pouce gauche = joystick (pousse à fond pour sprinter) · glisse à droite pour viser ·
           FEU (tu peux viser en glissant dessus) · ◎ lunette · ⤒ saut · ↻ recharger · ⇄ arme · 💣 grenade.
@@ -150,6 +177,34 @@
 
   <script type="module" src="dist/main.js"></script>
 <div id="chat-menu" class="hidden"></div>
+<!-- Écran de chargement d'une partie / d'une carte -->
+<div id="loading" class="hidden">
+  <div class="load-card">
+    <div class="load-mode" id="load-mode"></div>
+    <h2 id="load-map">Connexion…</h2>
+    <div class="load-bar"><span id="load-fill"></span></div>
+    <ol class="load-steps" id="load-steps"></ol>
+    <p class="load-tip" id="load-tip"></p>
+  </div>
+</div>
+<!-- Salon privé -->
+<div id="lobby" class="hidden">
+  <div class="lobby-card">
+    <div class="lobby-head">
+      <div><small>SALON PRIVÉ · CODE</small><div id="lobby-code">-----</div></div>
+      <button id="lobby-copy" class="ghost">Copier le lien 🔗</button>
+    </div>
+    <div id="lobby-players"></div>
+    <div id="lobby-cfg">
+      <label>Mode<select id="cfg-mode"></select></label>
+      <label>Carte<select id="cfg-map"></select></label>
+      <label>Bots<select id="cfg-bots"></select></label>
+      <label id="cfg-squad-l">Taille des escouades<select id="cfg-squad"></select></label>
+    </div>
+    <p id="lobby-info" class="hint"></p>
+    <div class="btns"><button id="lobby-quit" class="ghost">Quitter</button><button id="lobby-start" class="btn-gold">▶ LANCER LA PARTIE</button></div>
+  </div>
+</div>
 <div id="modal" class="hidden">
   <div class="modal-card">
     <button id="modal-close" aria-label="Fermer">✕</button>
