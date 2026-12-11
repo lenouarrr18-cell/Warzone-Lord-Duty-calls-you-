@@ -26,6 +26,9 @@ export class BotBrain {
   }
 
   reset() {
+    this.react = 1;
+    this.burstOn = true;
+    this.burstUntil = 0;
     this.target = null;
     this.nextThink = 0;
     this.waypoint = null;
@@ -44,7 +47,7 @@ export class BotBrain {
   onHurt(attackerId) {
     if (!this.target) {
       this.target = attackerId;
-      this.reactAt = performance.now() + 250 + (1 - this.skill) * 400;
+      this.reactAt = performance.now() + (250 + (1 - this.skill) * 400) * this.react;
     }
   }
 
@@ -80,7 +83,7 @@ export class BotBrain {
     }
     const newTarget = best ? best.id : null;
     if (newTarget && newTarget !== this.target) {
-      this.reactAt = t + 300 + (1 - this.skill) * 550;
+      this.reactAt = t + (300 + (1 - this.skill) * 550) * this.react;
     }
     this.target = newTarget;
 
@@ -223,7 +226,15 @@ export class BotBrain {
       const dist = Math.hypot(flat, dy);
       const wantYaw = Math.atan2(-dx, -dz);
       const wantPitch = Math.atan2(dy, flat);
-      b.yaw = turnToward(b.yaw, wantYaw, (2.5 + this.skill * 5) * dt);
+      const diff = room.botDiff();
+      this.react = diff.react;
+      b.yaw = turnToward(b.yaw, wantYaw, (2.5 + this.skill * 5) * diff.turn * dt);
+      // Tir en rafales : des pauses laissent aux joueurs le temps de riposter.
+      if (t >= this.burstUntil) {
+        this.burstOn = !this.burstOn || diff.burst >= 1;
+        const len = this.burstOn ? 350 + Math.random() * 500 : (350 + Math.random() * 500) * (1 - diff.burst) / Math.max(0.2, diff.burst);
+        this.burstUntil = t + len;
+      }
       b.pitch += (wantPitch - b.pitch) * Math.min(1, dt * 7);
       if (t > this.strafeSwitch) {
         this.strafe = -this.strafe;
@@ -236,9 +247,9 @@ export class BotBrain {
       mx = (fx * fwd + rx * this.strafe * st) * C.WALK_SPEED;
       mz = (fz * fwd + rz * this.strafe * st) * C.WALK_SPEED;
       const err = Math.abs(angleDiff(b.yaw, wantYaw));
-      if (t >= this.reactAt && err < 0.18 && this.canSee(room, b, target)) {
+      if (t >= this.reactAt && this.burstOn && err < 0.18 && this.canSee(room, b, target)) {
         // Précision qui se dégrade nettement avec la distance (équitable pour les joueurs mobiles).
-        const spread = 0.05 - this.skill * 0.03 + dist * 0.0009;
+        const spread = (0.05 - this.skill * 0.03 + dist * 0.0009) * diff.spread;
         const d = dirFromAngles(b.yaw + gauss() * spread, b.pitch + gauss() * spread);
         // Meilleure arme possédée selon la distance (jamais le lance-roquettes).
         const has = (w) => b.owned.includes(w);

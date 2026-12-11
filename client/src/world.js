@@ -160,7 +160,7 @@ const THEMES = {
   },
 };
 
-export function buildWorld(scene, map, { shadows }) {
+export function buildWorld(scene, map, { shadows, shadowSize = 2048, renderer = null }) {
   const T = THEMES[map.theme] ?? THEMES.dusk;
   const BUILDING_TINTS = T.tints;
   const root = new THREE.Group();
@@ -181,6 +181,21 @@ export function buildWorld(scene, map, { shadows }) {
   const sky = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
   root.add(sky);
   scene.fog = new THREE.Fog(...T.fog);
+  // v0.8 : carte d'environnement (PMREM) tirée du ciel → reflets crédibles sur le métal et l'or.
+  let envRT = null;
+  if (renderer) {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envScene = new THREE.Scene();
+    envScene.add(new THREE.Mesh(skyGeo, sky.material));
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(40, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(T.sun[0]).multiplyScalar(T.sun[1] * 1.6) }));
+    glow.position.set(-150, 220, 100);
+    envScene.add(glow);
+    envRT = pmrem.fromScene(envScene, 0.04);
+    glow.geometry.dispose(); glow.material.dispose();
+    pmrem.dispose();
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = map.theme === 'night' ? 0.35 : 0.55;
+  }
 
   // Lumières.
   root.add(new THREE.HemisphereLight(...T.hemi));
@@ -188,7 +203,7 @@ export function buildWorld(scene, map, { shadows }) {
   sun.position.set(-60, 90, 40);
   if (shadows) {
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(shadowSize, shadowSize);
     const s = sun.shadow.camera;
     s.left = -85; s.right = 85; s.top = 85; s.bottom = -85; s.near = 10; s.far = 250;
     sun.shadow.bias = -0.0005;
@@ -360,6 +375,8 @@ export function buildWorld(scene, map, { shadows }) {
     sun,
     exposure: T.exposure,
     dispose() {
+      envRT?.dispose();
+      if (scene.environment === envRT?.texture) scene.environment = null;
       scene.remove(root);
       root.traverse((o) => {
         o.geometry?.dispose();

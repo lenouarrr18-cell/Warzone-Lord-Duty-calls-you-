@@ -46,7 +46,8 @@ export class Room {
     this.name = name;
     this.private = !!opts.private;
     this.hostId = null;
-    this.cfg = { bots: 2, map: -1, squad: 3 };
+    this.cfg = { bots: 2, map: -1, squad: 3, diff: C.BOT_DIFF_PUBLIC };
+    this.assist = 0; // aide adaptative (0 → 1) quand les humains meurent souvent face aux bots
     this.mapId = 0;
     this.map = getMap(0);
     this.players = new Map();
@@ -82,6 +83,12 @@ export class Room {
   squadSize() { return this.private ? this.cfg.squad : 3; }
   teamCount() { return this.squads ? C.squadCount(this.squadSize()) : this.teamMode ? 2 : 0; }
   botScale() { return this.private ? C.BOT_SCALE[this.cfg.bots] : 1; }
+  // Paramètres de difficulté effectifs, aide adaptative incluse.
+  botDiff() {
+    const base = C.BOT_DIFF[this.private ? this.cfg.diff : C.BOT_DIFF_PUBLIC] ?? C.BOT_DIFF[1];
+    const a = this.assist;
+    return { spread: base.spread * (1 + a * 0.8), react: base.react * (1 + a * 0.5), turn: base.turn * (1 - a * 0.3), dmg: base.dmg * (1 - a * 0.35), burst: base.burst * (1 - a * 0.3) };
+  }
 
   humanCount() {
     let n = 0;
@@ -350,6 +357,8 @@ export class Room {
     if (map >= -1 && map < MAPS.length) this.cfg.map = map;
     const bots = Math.floor(Number(m.bots));
     if (bots >= 0 && bots < C.BOT_LEVELS.length) this.cfg.bots = bots;
+    const diff = Math.floor(Number(m.diff));
+    if (diff >= 0 && diff < C.BOT_DIFFS.length) this.cfg.diff = diff;
     const sq = Math.floor(Number(m.squad));
     if (C.SQUAD_SIZES.includes(sq) && sq !== this.cfg.squad) {
       this.cfg.squad = sq;
@@ -388,13 +397,15 @@ export class Room {
     const dt = (t - p.lastStateAt) / 1000;
     p.lastStateAt = t;
     const dist = Math.hypot(m.x - p.x, m.z - p.z);
-    const maxDist = (p.downed ? C.DOWN_SPEED * 2 : C.SPRINT_SPEED * 1.3) * Math.max(dt, 0.034) + 0.8;
+    const crouch = p.downed ? 0 : [0, 1, 2].includes(m.c) ? m.c : 0;
+    const maxDist = (p.downed ? C.DOWN_SPEED * 2 : crouch === 2 ? C.SLIDE_SPEED * 1.2 : C.SPRINT_SPEED * 1.3) * Math.max(dt, 0.034) + 0.8;
     const out = Math.abs(m.x) > 71 || Math.abs(m.z) > 71 || m.y < -1 || m.y > 30;
     if (dist > maxDist || out) {
       this.send(p, { t: 'correct', x: r2(p.x), y: r2(p.y), z: r2(p.z) });
       return;
     }
     p.x = m.x; p.y = m.y; p.z = m.z;
+    p.crouch = crouch;
     p.yaw = m.yaw;
     p.pitch = Math.max(-1.55, Math.min(1.55, m.pitch));
   }
@@ -451,7 +462,7 @@ export class Room {
       if (!q.alive || !this.isEnemy(p, q)) continue;
       const pos = rewindT != null ? this.positionAt(q, rewindT) : q;
       // Un joueur à terre est plus bas : on décale la boîte de tir.
-      const r = rayPlayer(o, d, pos.x, pos.y - (q.downed ? 1 : 0), pos.z);
+      const r = rayPlayer(o, d, pos.x, pos.y - (q.downed ? 1 : 0), pos.z, q.crouch ? C.CROUCH_DROP : 0);
       if (r && r.t < hitT) { hitT = r.t; target = q; head = r.head; }
     }
     return { hitT, target, head };
@@ -491,7 +502,7 @@ export class Room {
   }
 
   scaleDmg(p, target, dmg) {
-    if (p.isBot) dmg *= C.BOT_DAMAGE_MULT;
+    if (p.isBot) dmg *= this.botDiff().dmg;
     if (this.br && p.isBot && target.isBot) dmg *= 0.3; // manches plus longues entre bots
     return dmg;
   }
@@ -570,6 +581,8 @@ export class Room {
     victim.respawnAt = now() + C.RESPAWN_TIME * 1000;
     const regicide = this.lordId === victim.id;
     const self = killer === victim;
+    if (!victim.isBot && killer.isBot) this.assist = Math.min(C.ASSIST_MAX, this.assist + C.ASSIST_PER_DEATH);
+    else if (victim.isBot && !killer.isBot) this.assist = Math.max(0, this.assist - C.ASSIST_PER_KILL);
     if (!self) {
       killer.kills++;
       killer.tribute += this.br ? 1 : C.KILL_TRIBUTE; // en Battle Royale, le « tribut » compte les éliminations
@@ -641,7 +654,7 @@ export class Room {
         if (raycastBoxes(c, d, this.map.boxes, dist) < dist - 0.2) dmg *= 0.25;
       }
       if (q === owner) dmg *= 0.5;
-      if (owner.isBot && q !== owner) dmg *= C.BOT_DAMAGE_MULT + 0.2;
+      if (owner.isBot && q !== owner) dmg *= this.botDiff().dmg + 0.2;
       if (dmg >= 1) this.damage(q, owner, dmg, false, cause, c);
     }
   }
@@ -655,7 +668,7 @@ export class Room {
       const owner = this.players.get(r.owner);
       for (const q of this.players.values()) {
         if (!q.alive || q.id === r.owner || (owner && !this.isEnemy(owner, q))) continue;
-        const h = rayPlayer(o, r.d, q.x, q.y - (q.downed ? 1 : 0), q.z);
+        const h = rayPlayer(o, r.d, q.x, q.y - (q.downed ? 1 : 0), q.z, q.crouch ? C.CROUCH_DROP : 0);
         if (h && h.t < hit) hit = h.t;
       }
       r.dist += step;
@@ -899,6 +912,7 @@ export class Room {
   }
 
   update(dt) {
+    this.assist = Math.max(0, this.assist - C.ASSIST_DECAY * dt);
     const t = now();
     if (this.phase === 'lobby') {
       for (const p of this.players.values()) p.msgBudget = Math.max(0, p.msgBudget - 4);
@@ -935,6 +949,7 @@ export class Room {
         p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), Math.max(0, Math.round(p.hp)),
         p.alive ? (p.downed ? 2 : 1) : 0, WEAPON_ORDER.indexOf(p.weapon),
         p.downed ? Math.round((p.reviveProg / C.REVIVE_TIME) * 100) : 0, Math.round(p.armor),
+        p.alive && !p.downed ? p.crouch | 0 : 0,
       ]);
     }
     const nTeams = this.teamCount();

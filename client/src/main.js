@@ -3,10 +3,12 @@ import * as THREE from 'three';
 import { getMap } from '../../shared/map.js';
 import * as C from '../../shared/constants.js';
 import { WEAPONS, WEAPON_ORDER, CLASSIC_LOADOUT, dirFromAngles } from '../../shared/weapons.js';
-import { stepPhysics, raycastBoxes, rayGround, rayPlayer } from '../../shared/physics.js';
+import { stepPhysics, raycastBoxes, rayGround, rayPlayer, collidesAny, surfaceHeight } from '../../shared/physics.js';
 import { Net } from './net.js';
 import { Input } from './input.js';
 import { buildWorld } from './world.js';
+import { Graphics, QUALITY } from './graphics.js';
+import { loadAssets } from './assets.js';
 import { createSoldier, createViewModel, makeCrown, createGrenade, createLoot, createRocket } from './models.js';
 import { Minimap } from './minimap.js';
 import { Hud, esc } from './hud.js';
@@ -25,10 +27,7 @@ document.body.classList.toggle('touch', isTouch);
 
 // ---------- Rendu ----------
 const canvas = $('game');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouch ? 1.5 : 2));
-renderer.shadowMap.enabled = !isTouch;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, stencil: false, powerPreference: 'high-performance' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 
@@ -36,11 +35,13 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 500);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
+const gfx = new Graphics(renderer, scene, camera, isTouch);
+const worldOpts = () => ({ shadows: gfx.shadowSize > 0, shadowSize: gfx.shadowSize || 1024, renderer });
 
 function resize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
-  renderer.setSize(w, h, false);
+  gfx.resize();
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   $('rotate').classList.toggle('hidden', !(isTouch && h > w && playing));
@@ -48,12 +49,20 @@ function resize() {
 window.addEventListener('resize', resize);
 
 let map = getMap(0);
-let world = buildWorld(scene, map, { shadows: !isTouch });
-renderer.toneMappingExposure = world.exposure;
+let world = buildWorld(scene, map, worldOpts());
+gfx.setExposure(world.exposure);
+// Changement de qualité : on reconstruit le décor (taille des ombres).
+gfx.onShadowChange = () => {
+  world.dispose();
+  world = buildWorld(scene, map, worldOpts());
+  gfx.setExposure(world.exposure);
+};
 const hud = new Hud();
 const sfx = new Sfx();
 const fx = new Effects(scene);
 const input = new Input(canvas, $('touch'), isTouch);
+bootStep('Chargement des modèles 3D…');
+await loadAssets();
 const view = createViewModel();
 camera.add(view.group);
 const minimap = new Minimap($('minimap'), map);
@@ -63,8 +72,8 @@ function loadMap(id) {
   if (map.id === id) return;
   world.dispose();
   map = getMap(id);
-  world = buildWorld(scene, map, { shadows: !isTouch });
-  renderer.toneMappingExposure = world.exposure;
+  world = buildWorld(scene, map, worldOpts());
+  gfx.setExposure(world.exposure);
   minimap.setMap(map);
 }
 
@@ -164,10 +173,13 @@ function setLoot(list) {
 // ---------- État ----------
 const settings = {
   sens: Number(localStorage.getItem('lf_sens')) || 1,
+  fov: Number(localStorage.getItem('dz_fov')) || 75,
 };
 let net = null;
 let myId = null;
 let playing = false;
+let joining = false; // entre l'arrivée dans la salle et l'entrée en jeu : la caméra du menu ne doit plus toucher au joueur
+const showcase = { model: null, spot: null, mapId: -1, key: '', t: 0, w: 0 };
 let winTribute = C.WIN_TRIBUTE;
 let mode = 'ffa';
 let myTeam = -1;
@@ -186,6 +198,7 @@ const me = {
   aiming: false, speed: 0,
   nades: C.NADE_COUNT, lastNade: 0, strikeReady: 0, radarReady: 0, radarUntil: 0, owned: [...CLASSIC_LOADOUT],
   armor: 0, downed: false, revive: 0,
+  eye: C.EYE_HEIGHT, crouch: 0, slideT: 0, slideReady: 0, slideDir: [0, -1],
 };
 for (const k of WEAPON_ORDER) me.ammo[k] = WEAPONS[k].mag;
 const remotes = new Map();
@@ -267,6 +280,7 @@ $('skins').addEventListener('click', (e) => {
   skin = i;
   localStorage.setItem('lf_skin', skin);
   renderSkins();
+  refreshShowcase();
 });
 
 function renderDaily() {
@@ -280,7 +294,13 @@ function renderDaily() {
   }).join('');
 }
 
-function renderMenu() { renderProfile(); renderSkins(); renderDaily(); }
+function renderMenu() {
+  renderProfile(); renderSkins(); renderDaily();
+  const i = myInfo();
+  const t = account ? tierOf(account.rating ?? 1000) : null;
+  $('hero-rank').innerHTML = `<span class="lv">${i.level}</span><span>${esc(account?.name ?? ($('name').value || 'Soldat'))}${t ? ` · ${t.icon} ${t.name}` : ''}</span>`;
+  refreshShowcase();
+}
 renderMenu();
 
 // ---------- Comptes, classement mondial, amis ----------
@@ -479,6 +499,46 @@ $('sens').addEventListener('input', (e) => {
   localStorage.setItem('lf_sens', settings.sens);
 });
 
+// ---------- v0.8 : onglets du menu et réglages ----------
+for (const b of document.querySelectorAll('.mtab[data-tab]')) {
+  b.addEventListener('click', () => {
+    for (const x of document.querySelectorAll('.mtab')) x.classList.toggle('active', x === b);
+    for (const p of document.querySelectorAll('.tab-panel')) p.classList.toggle('hidden', p.dataset.panel !== b.dataset.tab);
+  });
+}
+const QUALITY_HINT = [
+  'Pas d\'effets ni d\'ombres : le plus fluide, idéal pour les vieux téléphones.',
+  'Ombres + bloom + anticrénelage SMAA. Recommandé sur mobile récent.',
+  'Ajoute l\'occlusion ambiante (N8AO) et des ombres plus fines. Recommandé sur PC.',
+  'Tout au maximum : occlusion pleine résolution, ombres douces 4K. Pour les PC costauds.',
+];
+function renderQuality() {
+  $('quality').innerHTML = QUALITY.map((q, i) => `<button data-q="${i}" class="${i === gfx.level ? 'on' : ''}">${q}</button>`).join('');
+  $('quality-hint').textContent = QUALITY_HINT[gfx.level];
+}
+$('quality').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  gfx.setLevel(Number(b.dataset.q));
+  renderQuality();
+});
+renderQuality();
+$('fov').value = settings.fov;
+$('fov-v').textContent = `${settings.fov}°`;
+$('fov').addEventListener('input', (e) => {
+  settings.fov = Number(e.target.value);
+  $('fov-v').textContent = `${settings.fov}°`;
+  localStorage.setItem('dz_fov', settings.fov);
+});
+const showFps = localStorage.getItem('dz_fps') !== '0';
+$('show-fps').checked = showFps;
+document.body.classList.toggle('nofps', !showFps);
+$('show-fps').addEventListener('change', (e) => {
+  document.body.classList.toggle('nofps', !e.target.checked);
+  localStorage.setItem('dz_fps', e.target.checked ? '1' : '0');
+});
+$('name').addEventListener('change', () => renderMenu());
+
 function inviteLink() {
   const room = $('room').value.trim() || 'public';
   return `${location.origin}${location.pathname}?room=${encodeURIComponent(room)}&mode=${net ? mode : chosenMode()}`;
@@ -590,6 +650,7 @@ const MAP_CHOICES = [[-1, '🔁 Rotation des cartes'], ...MAPS.map((mp) => [mp.i
 $('cfg-mode').innerHTML = C.MODES.map((m) => `<option value="${m}">${MODE_LABEL[m]}</option>`).join('');
 $('cfg-map').innerHTML = MAP_CHOICES.map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join('');
 $('cfg-bots').innerHTML = C.BOT_LEVELS.map((n, i) => `<option value="${i}">${n}</option>`).join('');
+$('cfg-diff').innerHTML = C.BOT_DIFFS.map((n, i) => `<option value="${i}">${n}</option>`).join('');
 $('cfg-squad').innerHTML = C.SQUAD_SIZES.map((n) => `<option value="${n}">${n === 2 ? 'Duos' : n === 3 ? 'Trios' : 'Escouades de 4'} (${n})</option>`).join('');
 function showLobby() {
   lobbyOpen = true;
@@ -616,10 +677,11 @@ function renderLobby(m) {
     const tm = (m.mode === 'teams' || m.mode === 'duel') && team >= 0 ? `<span class="sq" style="background:${C.TEAM_COLORS[team]}">${C.TEAM_NAMES[team]}</span>` : '';
     return `<div class="lp"><em>${lvl}</em> ${esc(nm)}${acc ? ' <span class="acc-tag">✓</span>' : ''}${id === myId ? ' <i class="hint">(toi)</i>' : ''} ${sq}${tm}${id === m.host ? '<span class="host">👑 Chef</span>' : ''}</div>`;
   }).join('');
-  for (const id of ['cfg-mode', 'cfg-map', 'cfg-bots', 'cfg-squad']) $(id).disabled = !iAmHost;
+  for (const id of ['cfg-mode', 'cfg-map', 'cfg-bots', 'cfg-diff', 'cfg-squad']) $(id).disabled = !iAmHost;
   $('cfg-mode').value = m.mode;
   $('cfg-map').value = String(m.cfg.map);
   $('cfg-bots').value = String(m.cfg.bots);
+  $('cfg-diff').value = String(m.cfg.diff ?? 1);
   $('cfg-squad').value = String(m.cfg.squad);
   $('cfg-squad-l').classList.toggle('hidden', m.mode !== 'brsquad');
   $('lobby-start').classList.toggle('hidden', !iAmHost);
@@ -627,8 +689,8 @@ function renderLobby(m) {
     ? `Tu es le chef du salon : choisis les réglages puis lance la partie. Tes potes rejoignent avec le code ${m.code.toUpperCase()} (case « Salle ») ou avec le lien.`
     : 'En attente du chef du salon… Il choisit le mode et lance la partie.';
 }
-const sendCfg = () => net?.send({ t: 'lobbycfg', mode: $('cfg-mode').value, map: Number($('cfg-map').value), bots: Number($('cfg-bots').value), squad: Number($('cfg-squad').value) });
-for (const id of ['cfg-mode', 'cfg-map', 'cfg-bots', 'cfg-squad']) $(id).addEventListener('change', sendCfg);
+const sendCfg = () => net?.send({ t: 'lobbycfg', mode: $('cfg-mode').value, map: Number($('cfg-map').value), bots: Number($('cfg-bots').value), diff: Number($('cfg-diff').value), squad: Number($('cfg-squad').value) });
+for (const id of ['cfg-mode', 'cfg-map', 'cfg-bots', 'cfg-diff', 'cfg-squad']) $(id).addEventListener('change', sendCfg);
 $('lobby-start').addEventListener('click', () => net?.send({ t: 'start' }));
 $('lobby-quit').addEventListener('click', () => net?.close());
 $('lobby-copy').addEventListener('click', (e) => copyInvite(e.currentTarget));
@@ -772,7 +834,7 @@ function handlers(name) {
     snap(m) {
       game = m.g;
       const seen = new Set();
-      for (const [id, x, y, z, yaw, pitch, hp, alive, widx, rev, ar] of m.p) {
+      for (const [id, x, y, z, yaw, pitch, hp, alive, widx, rev, ar, cr] of m.p) {
         seen.add(id);
         if (id === myId) {
           me.hp = hp;
@@ -798,6 +860,7 @@ function handlers(name) {
         r.alive = !!alive;
         r.hp = hp;
         r.rev = rev ?? 0;
+        r.crouch = cr ?? 0;
         if (r.downed !== (alive === 2)) { r.downed = alive === 2; r.model.setDowned(r.downed); r.labelTxt = null; }
         if (r.widx !== widx) { r.widx = widx; r.model.setWeapon(widx); }
       }
@@ -836,7 +899,7 @@ function handlers(name) {
       for (const [id, name, color, bot, kills, deaths, tribute, team, level, sk, acc] of m.p) {
         roster.set(id, { id, name, color, bot: !!bot, kills, deaths, tribute, team, level, skin: sk ?? 0, acc: !!acc });
       }
-      if (roster.has(myId)) myTeam = roster.get(myId).team;
+      if (roster.has(myId)) { myTeam = roster.get(myId).team; view.setSleeve(roster.get(myId).color || '#56606c'); }
       for (const [id, r] of remotes) {
         const info = roster.get(id);
         if (info && (r.model.skin !== info.skin || r.color !== info.color)) {
@@ -858,7 +921,7 @@ function handlers(name) {
       const o = new THREE.Vector3(...m.o);
       const e = new THREE.Vector3(...m.e);
       const r = remotes.get(m.id);
-      if (r) { o.set(r.pos.x, r.pos.y + 1.3, r.pos.z); r.lastShotAt = performance.now(); }
+      if (r) { o.set(r.pos.x, r.pos.y + 1.3, r.pos.z); r.lastShotAt = performance.now(); r.model.fire(); }
       if (m.w === 'rocket') return; // la roquette est dessinée à part
       fx.tracer(o, e, m.w === 'sniper' ? '#9fd8ff' : '#ffe08a');
       if (m.w === 'shotgun') {
@@ -1076,7 +1139,7 @@ function setAllyLabel(r, ally) {
 
 function placeMark() {
   if (!teamMode() || !me.alive) return;
-  const o = [me.x, me.y + C.EYE_HEIGHT, me.z];
+  const o = [me.x, me.y + me.eye, me.z];
   const d = dirFromAngles(me.yaw, me.pitch);
   const t = Math.min(raycastBoxes(o, d, map.boxes, 120), rayGround(o, d), 120);
   net.send({ t: 'mark', x: o[0] + d[0] * t, y: o[1] + d[1] * t, z: o[2] + d[2] * t });
@@ -1102,7 +1165,7 @@ function shoot() {
   me.lastShot = now;
   me.ammo[me.weapon]--;
   const spread = currentSpread();
-  const o = [me.x, me.y + C.EYE_HEIGHT, me.z];
+  const o = [me.x, me.y + me.eye, me.z];
   const d = dirFromAngles(me.yaw + gauss() * spread, me.pitch + gauss() * spread);
   let t = Math.min(raycastBoxes(o, d, map.boxes, w.range), rayGround(o, d), w.range);
   let hitPlayer = false;
@@ -1147,7 +1210,7 @@ function throwNade() {
   me.nades--;
   me.lastNade = now;
   const d = dirFromAngles(me.yaw, Math.min(1.4, me.pitch + 0.15));
-  net.send({ t: 'nade', o: [me.x, me.y + C.EYE_HEIGHT, me.z], d: d.map((v) => Math.round(v * 10000) / 10000) });
+  net.send({ t: 'nade', o: [me.x, me.y + me.eye, me.z], d: d.map((v) => Math.round(v * 10000) / 10000) });
   sfx.throwNade();
   view.fire();
 }
@@ -1158,7 +1221,7 @@ function useStrike() {
   const now = performance.now();
   if (!isLord() || now < me.strikeReady) return;
   // Point visé : premier obstacle ou le sol, dans la limite de portée.
-  const o = [me.x, me.y + C.EYE_HEIGHT, me.z];
+  const o = [me.x, me.y + me.eye, me.z];
   const d = dirFromAngles(me.yaw, me.pitch);
   let t = Math.min(raycastBoxes(o, d, map.boxes, C.STRIKE_RANGE), rayGround(o, d), C.STRIKE_RANGE);
   const x = o[0] + d[0] * t;
@@ -1176,7 +1239,7 @@ function useRadar() {
 
 // Aide à la visée (tactile uniquement) : ralentit la visée et attire doucement vers l'ennemi proche du viseur.
 function assistTarget() {
-  const o = [me.x, me.y + C.EYE_HEIGHT, me.z];
+  const o = [me.x, me.y + me.eye, me.z];
   let best = null;
   let bestErr = me.aiming ? 0.14 : 0.09;
   for (const [id, r] of remotes) {
@@ -1251,13 +1314,8 @@ function updateRemotes(dt) {
     const g = r.model.group;
     g.position.copy(r.pos);
     g.rotation.y = s.yaw;
-    if (r.alive) {
-      g.rotation.z = 0;
-      r.model.animate(dt, Math.min(speed, 10), s.pitch);
-    } else {
-      g.rotation.z = Math.PI / 2;
-      g.position.y = r.pos.y + 0.3;
-    }
+    if (r.alive) r.model.animate(dt, Math.min(speed, 10), s.pitch, r.crouch ?? 0);
+    else r.model.animateDead(dt);
     const isLord = game.l === id && r.alive;
     r.model.crown.visible = isLord;
     const dist = Math.hypot(r.pos.x - me.x, r.pos.z - me.z);
@@ -1388,15 +1446,34 @@ function update(dt) {
     const len = Math.hypot(f, s);
     if (len > 1) { f /= len; s /= len; }
     me.aiming = inp.aim && !me.reloadUntil && !me.downed;
-    const sprint = inp.sprint && f > 0.3 && !me.aiming && !inp.fire && !me.downed;
-    let speed = me.downed ? C.DOWN_SPEED : sprint ? C.SPRINT_SPEED : C.WALK_SPEED;
-    if (me.aiming) speed *= 0.55;
+    const sprint = inp.sprint && f > 0.3 && !me.aiming && !inp.fire && !me.downed && !inp.crouch;
     const fx_ = -Math.sin(me.yaw), fz_ = -Math.cos(me.yaw);
     const rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw);
-    const mx = (fx_ * f + rx * s) * speed;
-    const mz = (fz_ * f + rz * s) * speed;
+    // v0.8 : glissade = s'accroupir en plein sprint (élan qui retombe, hitbox basse).
+    if (inp.crouchPressed && !me.downed && me.onGround && (sprint || (inp.sprint && f > 0.3)) && now >= me.slideReady) {
+      me.slideT = C.SLIDE_TIME;
+      me.slideDir = [fx_, fz_];
+      me.slideReady = now + (C.SLIDE_TIME + C.SLIDE_COOLDOWN) * 1000;
+      sfx.slide?.();
+      if (input.touchCrouch) { input.touchCrouch = false; $('t-crouch').classList.remove('on'); }
+    }
+    if (me.downed || (inp.jump && me.slideT > 0)) me.slideT = 0; // sauter coupe la glissade (et garde l'élan)
+    me.crouch = me.slideT > 0 ? 2 : inp.crouch && !me.downed ? 1 : 0;
+    let speed = me.downed ? C.DOWN_SPEED : me.crouch ? C.CROUCH_SPEED : sprint ? C.SPRINT_SPEED : C.WALK_SPEED;
+    if (me.aiming) speed *= 0.55;
+    let mx = (fx_ * f + rx * s) * speed;
+    let mz = (fz_ * f + rz * s) * speed;
+    if (me.slideT > 0) {
+      const k = me.slideT / C.SLIDE_TIME;
+      const v = C.CROUCH_SPEED + (C.SLIDE_SPEED - C.CROUCH_SPEED) * k * k;
+      mx = me.slideDir[0] * v + rx * s * 1.5;
+      mz = me.slideDir[1] * v + rz * s * 1.5;
+      me.slideT -= dt;
+    }
+    const eyeT = me.downed ? C.DOWN_EYE : me.crouch === 2 ? C.CROUCH_EYE - 0.12 : me.crouch ? C.CROUCH_EYE : C.EYE_HEIGHT;
+    me.eye += (eyeT - me.eye) * Math.min(1, dt * 12);
     const px = me.x, pz = me.z;
-    stepPhysics(me, map.boxes, dt, mx, mz, inp.jump && !me.downed);
+    stepPhysics(me, map.boxes, dt, mx, mz, inp.jump && !me.downed && me.crouch !== 1);
     me.speed = Math.hypot(me.x - px, me.z - pz) / dt;
     if (me.onGround && me.speed > 2.5) {
       me.stepAcc = (me.stepAcc ?? 0) + dt * me.speed;
@@ -1427,12 +1504,15 @@ function update(dt) {
   } else {
     me.aiming = false;
     me.speed = 0;
+    me.crouch = 0;
+    me.slideT = 0;
+    me.eye = C.EYE_HEIGHT;
   }
 
   // Caméra
   const WEAPON = WEAPONS[me.weapon];
   if (me.alive || !playing) {
-    camera.position.set(me.x, me.y + (me.downed && playing ? C.DOWN_EYE : C.EYE_HEIGHT), me.z);
+    camera.position.set(me.x, me.y + (me.downed && playing ? C.DOWN_EYE : playing ? me.eye : C.EYE_HEIGHT), me.z);
     camera.rotation.set(me.pitch, me.yaw, 0);
   } else if (isBR() && (spectating || deathCam >= 1) && spectate(inp, dt)) {
     // Spectateur (Battle Royale) : caméra derrière un survivant.
@@ -1451,12 +1531,13 @@ function update(dt) {
     }
     camera.rotation.set(me.pitch, me.yaw, 0);
   }
+  if (playing && me.crouch === 2) camera.rotation.z = 0.06; // léger roulis pendant la glissade
   if (shake > 0) {
     camera.rotation.x += (Math.random() - 0.5) * shake * 0.05;
     camera.rotation.y += (Math.random() - 0.5) * shake * 0.05;
     shake = Math.max(0, shake - dt * 2.5);
   }
-  const targetFov = me.aiming ? WEAPON.zoomFov : 75;
+  const targetFov = me.aiming ? WEAPON.zoomFov * (settings.fov / 75) : settings.fov;
   camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14);
   camera.updateProjectionMatrix();
   const scoped = me.aiming && me.weapon === 'sniper' && camera.fov < 35;
@@ -1468,7 +1549,7 @@ function update(dt) {
     sendAcc += dt;
     if (sendAcc >= 1 / C.STATE_RATE) {
       sendAcc = 0;
-      net.send({ t: 'state', x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, z: Math.round(me.z * 100) / 100, yaw: Math.round(me.yaw * 1000) / 1000, pitch: Math.round(me.pitch * 1000) / 1000 });
+      net.send({ t: 'state', c: me.crouch, x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, z: Math.round(me.z * 100) / 100, yaw: Math.round(me.yaw * 1000) / 1000, pitch: Math.round(me.pitch * 1000) / 1000 });
     }
   }
 
@@ -1519,7 +1600,7 @@ function frame(t) {
   const dt = Math.min(0.05, (t - last) / 1000);
   last = t;
   update(dt);
-  renderer.render(scene, camera);
+  gfx.render(dt);
   fpsAcc += dt; fpsN++;
   if (fpsAcc >= 1) {
     $('fps').textContent = `${fpsN} FPS`;
@@ -1530,17 +1611,78 @@ function frame(t) {
 // Vue d'ambiance derrière le menu : la caméra tourne autour de la forteresse.
 let menuAngle = 0;
 let menuCamOn = false;
-let joining = false; // entre l'arrivée dans la salle et l'entrée en jeu : la caméra du menu ne doit plus toucher au joueur
-const menuCam = () => {
-  if (playing || joining) { menuCamOn = false; return; }
+// v0.8 : vitrine 3D — ton soldat (skin choisi) posé dans le décor, la caméra le cadre à gauche du menu.
+function findShowcaseSpot() {
+  for (let r = 9; r <= 33; r += 3) {
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2 + 0.4;
+      const sx = Math.sin(a) * r, sz = Math.cos(a) * r;
+      const sy = surfaceHeight(map.boxes, sx, sz);
+      if (sy > 0.05 || collidesAny(map.boxes, sx, sy, sz)) continue;
+      // Caméra un peu plus loin du centre, qui regarde le soldat (et la forteresse derrière lui).
+      const ca = a + 0.25;
+      const cx = sx + Math.sin(ca) * 3.6, cz = sz + Math.cos(ca) * 3.6;
+      if (collidesAny(map.boxes, cx, 0, cz) || surfaceHeight(map.boxes, cx, cz) > 0.05) continue;
+      const o = [cx, 1.55, cz];
+      const dx = sx - cx, dy = 1.1 - 1.55, dz = sz - cz;
+      const len = Math.hypot(dx, dy, dz);
+      if (raycastBoxes(o, [dx / len, dy / len, dz / len], map.boxes, len) < len - 0.3) continue;
+      return { x: sx, z: sz, cx, cz, yaw: Math.atan2(-(cx - sx), -(cz - sz)) };
+    }
+  }
+  return null;
+}
+function refreshShowcase() {
+  if (playing || joining) return;
+  const name = account?.name ?? ($('name').value || 'Soldat');
+  const key = `${skin}|${name}|${map.id}`;
+  if (showcase.key === key && showcase.model) return;
+  showcase.key = key;
+  if (showcase.model) { scene.remove(showcase.model.group); showcase.model.dispose(); showcase.model = null; }
+  if (showcase.mapId !== map.id) { showcase.spot = findShowcaseSpot(); showcase.mapId = map.id; }
+  if (!showcase.spot) return;
+  const m = createSoldier('#c9a13b', skin);
+  m.setName(name);
+  m.group.position.set(showcase.spot.x, 0, showcase.spot.z);
+  m.group.rotation.y = showcase.spot.yaw - 0.45;
+  scene.add(m.group);
+  showcase.model = m;
+}
+function hideShowcase() {
+  if (!showcase.model) return;
+  scene.remove(showcase.model.group);
+  showcase.model.dispose();
+  showcase.model = null;
+  showcase.key = '';
+}
+let menuLast = 0;
+const menuCam = (now = performance.now()) => {
+  if (playing || joining) { menuCamOn = false; hideShowcase(); return; }
   menuCamOn = true;
+  const dt = Math.min(0.05, (now - (menuLast || now)) / 1000);
+  menuLast = now;
   if (window.__lf?.hold) { requestAnimationFrame(menuCam); return; }
-  menuAngle += 0.0015;
-  me.x = Math.sin(menuAngle) * 38;
-  me.z = Math.cos(menuAngle) * 38;
-  me.y = 10;
-  me.yaw = menuAngle;
-  me.pitch = -0.28;
+  refreshShowcase();
+  const sp = showcase.spot;
+  if (sp && showcase.model) {
+    showcase.t += dt;
+    // Change d'arme de temps en temps pour montrer l'arsenal.
+    const w = Math.floor(showcase.t / 4) % 5;
+    if (w !== showcase.w) { showcase.w = w; showcase.model.setWeapon(w); }
+    showcase.model.animate(dt, 0, Math.sin(showcase.t * 0.5) * 0.08);
+    const wide = innerWidth > 760;
+    me.x = sp.cx; me.z = sp.cz; me.y = 1.55 - C.EYE_HEIGHT;
+    const toS = Math.atan2(-(sp.x - sp.cx), -(sp.z - sp.cz));
+    me.yaw = toS - (wide ? 0.42 : 0) + Math.sin(showcase.t * 0.25) * 0.03;
+    me.pitch = -0.1 + Math.sin(showcase.t * 0.33) * 0.01;
+  } else {
+    menuAngle += 0.0015;
+    me.x = Math.sin(menuAngle) * 38;
+    me.z = Math.cos(menuAngle) * 38;
+    me.y = 10;
+    me.yaw = menuAngle;
+    me.pitch = -0.28;
+  }
   requestAnimationFrame(menuCam);
 };
 menuCam();

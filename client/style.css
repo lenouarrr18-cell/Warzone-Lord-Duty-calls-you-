@@ -127,6 +127,8 @@ body:not(.touch) .howto .mobile { display: none; }
 .tbtn.down { background: rgba(245,197,66,0.55); border-color: var(--gold); }
 #t-fire { width: 84px; height: 84px; right: calc(max(20px, env(safe-area-inset-right)) + 64px); bottom: 44px; font-size: 16px; background: rgba(200,40,30,0.45); }
 #t-reload { width: 50px; height: 50px; right: max(14px, env(safe-area-inset-right)); bottom: 30px; font-size: 20px; }
+#t-crouch { width: 50px; height: 50px; right: calc(max(14px, env(safe-area-inset-right)) + 4px); bottom: 168px; font-size: 22px; }
+#t-crouch.on { background: rgba(245,197,66,0.45); border-color: var(--gold); }
 #t-jump { width: 58px; height: 58px; right: max(14px, env(safe-area-inset-right)); bottom: 100px; }
 #t-aim { width: 56px; height: 56px; right: calc(max(20px, env(safe-area-inset-right)) + 160px); bottom: 96px; }
 #t-swap { width: 48px; height: 48px; right: calc(max(20px, env(safe-area-inset-right)) + 160px); bottom: 30px; font-size: 18px; }
@@ -375,4 +377,64 @@ body.touch #armor-bar { width: 90px; height: 5px; left: 8px; }
   .lobby-card { padding: 14px; }
   #downed { bottom: 30%; min-width: 220px; padding: 6px 10px; }
   #load-map { font-size: 22px; }
+}
+
+/* ---------- v0.8 : nouveau menu (héros + onglets + vitrine 3D du soldat) ---------- */
+#menu { display: grid; grid-template-columns: 1fr minmax(340px, 460px); align-items: stretch; gap: 24px;
+  padding: max(20px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 20px max(24px, env(safe-area-inset-left));
+  background: linear-gradient(90deg, rgba(8,10,14,0.55) 0%, rgba(8,10,14,0) 38%, rgba(8,10,14,0) 55%, rgba(8,10,14,0.7) 100%); }
+#menu > * { margin: 0; }
+.menu-hero { align-self: start; padding: 2vh 1vw; pointer-events: none; }
+.menu-hero h1 { font-size: clamp(44px, 7vw, 92px); letter-spacing: 0.12em; font-weight: 900; line-height: 0.95;
+  background: linear-gradient(#fff3c4, #f0b429 55%, #a8700f); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 6px 18px rgba(0,0,0,0.55)); }
+.menu-hero .subtitle { text-align: left; font-size: clamp(13px, 1.6vw, 20px); letter-spacing: 0.55em; margin: 6px 0 0; text-shadow: 0 2px 8px rgba(0,0,0,0.6); }
+.menu-hero .tag { text-align: left; margin: 10px 0 0; color: #e8dfc8; text-shadow: 0 2px 8px rgba(0,0,0,0.7); }
+#hero-rank { margin-top: 14px; display: inline-flex; gap: 10px; align-items: center; background: rgba(10,12,16,0.55); border: 1px solid rgba(245,197,66,0.3);
+  border-radius: 999px; padding: 6px 14px 6px 6px; font-size: 14px; color: #f0e6cc; backdrop-filter: blur(6px); }
+#hero-rank:empty { display: none; }
+#hero-rank .lv { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; color: #1a1305; background: linear-gradient(#ffe37a, #d49a1f); }
+.menu-card { width: 100%; max-height: 100%; overflow-y: auto; align-self: center; padding: 16px 18px 18px;
+  background: linear-gradient(180deg, rgba(18,20,26,0.9), rgba(10,12,16,0.92)); border: 1px solid rgba(245,197,66,0.28);
+  border-radius: 18px; box-shadow: 0 30px 80px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.05); }
+.menu-tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-bottom: 14px; position: sticky; top: -16px; z-index: 2;
+  background: rgba(14,16,21,0.96); padding: 6px; border-radius: 12px; border: 1px solid #2c3038; }
+.mtab { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 2px; border-radius: 9px; background: transparent;
+  color: #b9b29f; font-size: 18px; position: relative; transition: background 0.15s, color 0.15s; }
+.mtab span { font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.mtab:hover { background: rgba(255,255,255,0.06); color: #fff; }
+.mtab.active { background: linear-gradient(#ffe37a, #d49a1f); color: #1a1305; box-shadow: 0 4px 14px rgba(212,154,31,0.3); }
+.mtab .badge { position: absolute; top: 2px; right: 6px; font-size: 9.5px; line-height: 15px; min-width: 15px; }
+.tab-panel { animation: panelIn 0.22s ease-out; }
+@keyframes panelIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+#modes { grid-template-columns: 1fr 1fr; }
+.mode { flex-direction: column; align-items: flex-start !important; gap: 4px !important; padding: 10px !important; transition: border-color 0.15s, background 0.15s; }
+.mode:has(input:checked) { border-color: var(--gold); background: rgba(245,197,66,0.09); }
+.mode input { position: absolute; opacity: 0; pointer-events: none; }
+.mode b { font-size: 14px; }
+.mode small { font-size: 11.5px; line-height: 1.35; }
+.set-title { font-size: 12px; color: #b8b2a3; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
+.seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: #1a1d23; border: 1px solid #2c3038; border-radius: 10px; padding: 4px; }
+.seg button { padding: 9px 4px; border-radius: 7px; background: transparent; color: #cfc6b0; font-weight: 700; font-size: 13px; }
+.seg button.on { background: var(--gold); color: #1a1305; }
+.menu-card .hint { font-size: 12px; color: #9a9483; margin: 6px 0 14px; min-height: 16px; }
+.menu-card label.row b { min-width: 30px; text-align: right; color: #f0e6cc; font-size: 13px; }
+.menu-card label.check { text-transform: none; letter-spacing: 0; font-size: 14px; color: #e4dccb; }
+.menu-card label.check input { width: 18px; height: 18px; accent-color: var(--gold); }
+body.nofps #netinfo { display: none; }
+.menu-card .howto { margin-top: 0; }
+@media (max-width: 760px) {
+  #menu { grid-template-columns: 1fr; align-content: start; background: rgba(8,10,14,0.6); }
+  .menu-hero { padding: 0; text-align: center; }
+  .menu-hero .subtitle, .menu-hero .tag { text-align: center; }
+  .menu-hero h1 { font-size: 44px; }
+  #hero-rank { display: none; }
+}
+@media (max-height: 500px) {
+  #menu { grid-template-columns: 1fr minmax(320px, 420px); padding-top: 10px; padding-bottom: 10px; }
+  .menu-hero h1 { font-size: 40px; }
+  .menu-card { padding: 10px 12px; }
+  .menu-tabs { margin-bottom: 8px; }
+  .mtab { font-size: 15px; padding: 5px 2px; }
+  .mtab span { font-size: 9px; }
 }

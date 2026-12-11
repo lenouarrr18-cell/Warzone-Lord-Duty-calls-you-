@@ -44,6 +44,25 @@ export class Sfx {
     src.start(t, Math.random() * 0.8, 0.12);
   }
 
+  // v0.8 : glissade (frottement sur le sol, filtré qui descend).
+  slide() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 0.8;
+    f.frequency.setValueAtTime(1800, t);
+    f.frequency.exponentialRampToValueAtTime(350, t + 0.7);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.16, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.75);
+    src.connect(f); f.connect(g); g.connect(this.master);
+    src.start(t, Math.random() * 0.2, 0.8);
+  }
+
   env(node, t0, peak, decay) {
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(peak, t0);

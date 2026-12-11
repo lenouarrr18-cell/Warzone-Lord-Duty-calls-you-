@@ -90,6 +90,7 @@
     <div class="tbtn" id="t-fire" data-a="fire">FEU</div>
     <div class="tbtn" id="t-aim" data-a="aim">◎</div>
     <div class="tbtn" id="t-jump" data-a="jump">⤒</div>
+    <div class="tbtn" id="t-crouch" data-a="crouch">⤓</div>
     <div class="tbtn" id="t-reload" data-a="reload">↻</div>
     <div class="tbtn" id="t-swap" data-a="swap">⇄</div>
     <div class="tbtn" id="t-score" data-a="score">☰</div>
@@ -101,11 +102,42 @@
   </div>
 
   <div id="menu">
-    <div class="menu-card">
+    <div class="menu-hero">
       <h1>DEKIZONE</h1>
       <p class="subtitle">THE FINAL BATTLE</p>
       <p class="tag">Prends le trône. Garde-le.</p>
+      <div id="hero-rank"></div>
+    </div>
+    <div class="menu-card">
+      <nav class="menu-tabs" role="tablist">
+        <button class="mtab active" data-tab="play">🎮<span>Jouer</span></button>
+        <button class="mtab" data-tab="profile">👤<span>Profil</span></button>
+        <button class="mtab" id="open-board">🏆<span>Classement</span></button>
+        <button class="mtab" id="open-friends">👥<span>Amis</span><span id="friend-badge" class="badge hidden"></span></button>
+        <button class="mtab" data-tab="settings">⚙️<span>Réglages</span></button>
+        <button class="mtab" data-tab="help">❓<span>Aide</span></button>
+      </nav>
+      <section class="tab-panel" data-panel="play">
       <div id="account-bar"></div>
+        <label id="name-label">Ton nom de guerre<input id="name" maxlength="16" autocomplete="off"></label>
+        <label>Salle — mets le même nom que tes potes<input id="room" maxlength="20" autocomplete="off"></label>
+      <fieldset id="modes">
+        <legend>Mode (choisi par le premier qui crée la salle)</legend>
+        <label class="mode"><input type="radio" name="mode" value="coop"><span><b>🤝 Potes contre bots</b><small>Toute la bande dans la même équipe</small></span></label>
+        <label class="mode"><input type="radio" name="mode" value="teams"><span><b>⚔️ Équipes</b><small>Or contre Sang, trône en équipe</small></span></label>
+        <label class="mode"><input type="radio" name="mode" value="ffa"><span><b>👑 Chacun pour soi</b><small>Un seul Seigneur, tout le monde contre tout le monde</small></span></label>
+        <label class="mode"><input type="radio" name="mode" value="br"><span><b>🪂 The Final Battle</b><small>Battle Royale solo : ramasse des armes, la zone rétrécit, le dernier debout est couronné</small></span></label>
+        <label class="mode"><input type="radio" name="mode" value="brsquad"><span><b>🪖 Final Battle en escouades <em class="new">NOUVEAU</em></b><small>Par équipes de 3 avec tes potes : à terre, ils peuvent te relever. Le trône donne les pouvoirs</small></span></label>
+        <label class="mode"><input type="radio" name="mode" value="duel"><span><b>🏅 Duel de Seigneurs <em class="new">CLASSÉ</em></b><small>2 contre 2 autour du trône · gagne des points et monte de Bronze à Légende</small></span></label>
+      </fieldset>
+        <button id="play">JOUER</button>
+        <div class="menu-row">
+          <button id="create-private" class="ghost">🔒 Créer un salon privé</button>
+          <button id="invite" class="ghost">Inviter des potes 🔗</button>
+        </div>
+        <p id="menu-status"></p>
+      </section>
+      <section class="tab-panel hidden" data-panel="profile">
       <div id="profile-card">
         <div class="pc-top"><span id="pc-level">1</span><div><b id="pc-title">Recrue</b><small id="pc-xp">0 / 300 XP</small></div></div>
         <div class="pc-bar"><span id="pc-fill"></span></div>
@@ -117,32 +149,19 @@
         <div class="daily-title">🎯 Défis du jour</div>
         <div id="daily-list"></div>
       </div>
-      <div class="menu-row">
-        <button id="open-board" class="ghost">🏆 Classement mondial</button>
-        <button id="open-friends" class="ghost">👥 Amis <span id="friend-badge" class="badge hidden"></span></button>
-      </div>
-      <label id="name-label">Ton nom de guerre<input id="name" maxlength="16" autocomplete="off"></label>
-      <label>Salle — mets le même nom que tes potes<input id="room" maxlength="20" autocomplete="off"></label>
-      <label class="row">Sensibilité <input id="sens" type="range" min="0.2" max="3" step="0.1"></label>
-      <label class="row">Musique 🎵 <input id="vol-music" type="range" min="0" max="1" step="0.05"></label>
-      <label class="row">Effets 🔊 <input id="vol-sfx" type="range" min="0" max="1" step="0.05"></label>
-      <fieldset id="modes">
-        <legend>Mode (choisi par le premier qui crée la salle)</legend>
-        <label class="mode"><input type="radio" name="mode" value="coop"><span><b>🤝 Potes contre bots</b><small>Toute la bande dans la même équipe</small></span></label>
-        <label class="mode"><input type="radio" name="mode" value="teams"><span><b>⚔️ Équipes</b><small>Or contre Sang, trône en équipe</small></span></label>
-        <label class="mode"><input type="radio" name="mode" value="ffa"><span><b>👑 Chacun pour soi</b><small>Un seul Seigneur, tout le monde contre tout le monde</small></span></label>
-        <label class="mode"><input type="radio" name="mode" value="br"><span><b>🪂 The Final Battle</b><small>Battle Royale solo : ramasse des armes, la zone rétrécit, le dernier debout est couronné</small></span></label>
-        <label class="mode"><input type="radio" name="mode" value="brsquad"><span><b>🪖 Final Battle en escouades <em class="new">NOUVEAU</em></b><small>Par équipes de 3 avec tes potes : à terre, ils peuvent te relever. Le trône donne les pouvoirs</small></span></label>
-        <label class="mode"><input type="radio" name="mode" value="duel"><span><b>🏅 Duel de Seigneurs <em class="new">CLASSÉ</em></b><small>2 contre 2 autour du trône · gagne des points et monte de Bronze à Légende</small></span></label>
-      </fieldset>
-      <button id="play">JOUER</button>
-      <div class="menu-row">
-        <button id="create-private" class="ghost">🔒 Créer un salon privé</button>
-        <button id="invite" class="ghost">Inviter des potes 🔗</button>
-      </div>
-      <p id="menu-status"></p>
-      <details class="howto">
-        <summary>Comment jouer</summary>
+      </section>
+      <section class="tab-panel hidden" data-panel="settings">
+        <div class="set-title">Qualité graphique</div>
+        <div id="quality" class="seg"></div>
+        <p class="hint" id="quality-hint"></p>
+        <label class="row">Champ de vision <input id="fov" type="range" min="60" max="100" step="1"><b id="fov-v"></b></label>
+        <label class="row">Sensibilité <input id="sens" type="range" min="0.2" max="3" step="0.1"></label>
+        <label class="row">Musique 🎵 <input id="vol-music" type="range" min="0" max="1" step="0.05"></label>
+        <label class="row">Effets 🔊 <input id="vol-sfx" type="range" min="0" max="1" step="0.05"></label>
+        <label class="row check"><input id="show-fps" type="checkbox"> Afficher les FPS et le ping</label>
+      </section>
+      <section class="tab-panel hidden" data-panel="help">
+      <div class="howto">
         <p><b>Le but :</b> atteindre <b>150 de tribut</b>. Reste seul dans le cercle au centre de la forteresse
           pour <b>prendre le trône</b> et devenir <b>Seigneur</b> : tu gagnes du tribut chaque seconde (double si tu restes sur le trône).
           Mais tout le monde voit ta couronne… Tuer le Seigneur = <b>Régicide</b> (+20).</p>
@@ -152,17 +171,20 @@
           s'il reste 4 s à côté de toi, il te relève. Si toute l'escouade est à terre, elle est éliminée.</p>
         <p><b>🏅 Duel de Seigneurs :</b> 2 contre 2, 100 de tribut d'équipe pour gagner. Avec un compte, chaque duel fait monter ou descendre ta cote
           (Bronze, Argent, Or, Platine, Diamant, Légende). Nouvelle saison chaque mois.</p>
+        <p><b>🆕 v0.8 :</b> accroupi, ta silhouette (et ta tête) est plus basse et plus dure à toucher. En plein sprint, accroupis-toi pour <b>glisser</b> derrière un couvert.
+          Les bots ont 3 niveaux (Facile, Normal, Difficile) et lèvent le pied si tu meurs souvent. Réglages ⚙️ : qualité graphique, champ de vision.</p>
         <p><b>🔒 Salon privé :</b> tu reçois un code à donner à tes potes. Le chef du salon choisit le mode, la carte et les bots, puis lance la partie.</p>
         <p><b>Armes :</b> 1 Fusil · 2 PM · 3 Sniper · 4 Fusil à pompe · 5 Pistolet · 6 Lance-roquettes (seulement dans la Final Battle).</p>
         <p class="pc"><b>PC :</b> ZQSD/WASD bouger · Souris viser · Clic gauche tirer · Clic droit viser/lunette ·
-          Maj sprint · Espace sauter · R recharger · G grenade · 1 à 6 ou molette changer d'arme · C messages rapides · B repère (équipe) · Tab scores · Échap pause.
+          Maj sprint · Espace sauter · <b>C s'accroupir (en sprint : glissade)</b> · R recharger · G grenade · 1 à 6 ou molette changer d'arme · T messages rapides · B repère (équipe) · Tab scores · Échap pause.
           Seigneur : F frappe royale (là où tu vises) · V radar</p>
         <p class="mobile"><b>Mobile :</b> pouce gauche = joystick (pousse à fond pour sprinter) · glisse à droite pour viser ·
-          FEU (tu peux viser en glissant dessus) · ◎ lunette · ⤒ saut · ↻ recharger · ⇄ arme · 💣 grenade.
+          FEU (tu peux viser en glissant dessus) · ◎ lunette · ⤒ saut · ⤓ s'accroupir (en sprint : glissade) · ↻ recharger · ⇄ arme · 💣 grenade.
           Seigneur : ☄ frappe royale là où tu vises · 📡 radar. Une aide à la visée t'aide au tactile.</p>
         <p><b>Astuce iPhone/Android :</b> « Partager → Sur l'écran d'accueil » pour jouer en plein écran comme une vraie appli.</p>
-      </details>
+      </div>
       <p class="copyright">© 2026 lenouarrr18-cell — <i>Dekizone: The Final Battle</i>. Tous droits réservés.<br>Jeu créé et détenu par lenouarrr18-cell. Reproduction ou redistribution interdite sans autorisation. · <a href="licences.txt" target="_blank">Licences tierces</a></p>
+      </section>
     </div>
   </div>
 
@@ -199,6 +221,7 @@
       <label>Mode<select id="cfg-mode"></select></label>
       <label>Carte<select id="cfg-map"></select></label>
       <label>Bots<select id="cfg-bots"></select></label>
+      <label>Difficulté<select id="cfg-diff"></select></label>
       <label id="cfg-squad-l">Taille des escouades<select id="cfg-squad"></select></label>
     </div>
     <p id="lobby-info" class="hint"></p>

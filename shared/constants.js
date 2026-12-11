@@ -116,3 +116,27 @@ export const ROCKET_DAMAGE = 115;
 // Réglages des salons privés : nombre de bots (index 0..3).
 export const BOT_LEVELS = ['Aucun', 'Peu', 'Normal', 'Beaucoup'];
 export const BOT_SCALE = [0, 0.5, 1, 1.5];
+
+// v0.8 — difficulté des bots. « Difficile » correspond à l'ancien comportement (v0.7).
+// spread : multiplicateur de dispersion ; react : multiplicateur du temps de réaction ;
+// turn : vitesse de visée ; dmg : multiplicateur de dégâts ; burst : part du temps passée à tirer.
+export const BOT_DIFFS = ['Facile', 'Normal', 'Difficile'];
+export const BOT_DIFF = [
+  { spread: 2.6, react: 2.0, turn: 0.5, dmg: 0.28, burst: 0.45 },
+  { spread: 1.7, react: 1.45, turn: 0.7, dmg: 0.38, burst: 0.65 },
+  { spread: 1.0, react: 1.0, turn: 1.0, dmg: 0.5, burst: 1.0 },
+];
+export const BOT_DIFF_PUBLIC = 1; // salons publics : Normal + aide adaptative
+// Aide adaptative : chaque mort d'humain tué par un bot l'augmente, chaque bot tué la réduit.
+export const ASSIST_PER_DEATH = 0.18;
+export const ASSIST_PER_KILL = 0.06;
+export const ASSIST_DECAY = 0.004; // par seconde
+export const ASSIST_MAX = 1;
+
+// v0.8 — s'accroupir (C / ⤓) et glissade (accroupi en sprintant).
+export const CROUCH_SPEED = 3.4;
+export const CROUCH_EYE = 1.12;
+export const CROUCH_DROP = 0.48;      // la hitbox (tête + corps) descend d'autant
+export const SLIDE_SPEED = 11;
+export const SLIDE_TIME = 0.8;        // s
+export const SLIDE_COOLDOWN = 1.1;    // s

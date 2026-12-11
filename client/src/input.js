@@ -16,6 +16,7 @@ export class Input {
     this.fireTouch = { id: null, x: 0, y: 0 };
     this.touchAim = false;
     this.touchScore = false;
+    this.touchCrouch = false;
     this.enabled = false;
 
     window.addEventListener('keydown', (e) => {
@@ -29,7 +30,8 @@ export class Input {
         if (e.code === 'Digit4') this.pressed.add('w3');
         if (e.code === 'Digit5') this.pressed.add('w4');
         if (e.code === 'Digit6') this.pressed.add('w5');
-        if (e.code === 'KeyC') this.pressed.add('chat');
+        if (e.code === 'KeyT') this.pressed.add('chat');
+        if (e.code === 'KeyC') this.pressed.add('crouch');
         if (e.code === 'KeyB') this.pressed.add('mark');
         if (e.code === 'KeyG') this.pressed.add('nade');
         if (e.code === 'KeyF') this.pressed.add('strike');
@@ -98,6 +100,7 @@ export class Input {
         this.pressed.add('fire');
       } else if (a === 'aim') this.touchAim = !this.touchAim;
       else if (a === 'score') this.touchScore = !this.touchScore;
+      else if (a === 'crouch') { this.pressed.add('crouch'); this.touchCrouch = !this.touchCrouch; btn.classList.toggle('on', this.touchCrouch); }
       else this.pressed.add(a);
       if (a !== 'fire') setTimeout(() => btn.classList.remove('down'), 120);
       return;
@@ -170,6 +173,8 @@ export class Input {
       swap: this.pressed.has('swap'),
       weapon: [0, 1, 2, 3, 4, 5].find((i) => this.pressed.has(`w${i}`)) ?? -1,
       chat: this.pressed.has('chat'),
+      crouch: k.has('KeyC') || this.touchCrouch,
+      crouchPressed: this.pressed.has('crouch'),
       mark: this.pressed.has('mark'),
       nade: this.pressed.has('nade'),
       strike: this.pressed.has('strike'),

@@ -1,5 +1,6 @@
 // Modèles 3D low-poly faits en code : soldats, armes en vue FPS, couronne.
 import * as THREE from 'three';
+import { assets, buildSoldier, viewWeapon } from './assets.js';
 
 const box = (w, h, d, mat, x = 0, y = 0, z = 0) => {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -95,7 +96,34 @@ function addSkin(upper, skin, team, helmet) {
   }
 }
 
+// Nom flottant + couronne, communs aux deux modèles de soldat.
+function soldierExtras(group, color) {
+  const label = makeLabel('', color);
+  label.position.y = 2.25;
+  group.add(label);
+  const crown = makeCrown();
+  crown.position.y = 2.6;
+  crown.visible = false;
+  group.add(crown);
+  return {
+    label, crown,
+    setName(name) {
+      group.remove(this.label);
+      this.label.material.map.dispose();
+      this.label = makeLabel(name, color);
+      this.label.position.y = 2.25;
+      group.add(this.label);
+    },
+  };
+}
+
 export function createSoldier(color, skin = 0) {
+  if (assets.ready) return buildSoldier(color, skin, soldierExtras);
+  return createBlockSoldier(color, skin);
+}
+
+// Modèle de secours (cubes) si les glTF n'ont pas pu être chargés.
+function createBlockSoldier(color, skin = 0) {
   const group = new THREE.Group();
   const team = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
   const legL = box(0.22, 0.8, 0.26, GEAR, -0.13, 0.4, 0);
@@ -128,25 +156,16 @@ export function createSoldier(color, skin = 0) {
   gun.add(barrel);
   upper.add(gun);
 
-  const label = makeLabel('', color);
-  label.position.y = 2.25;
-  group.add(label);
-  const crown = makeCrown();
-  crown.position.y = 2.6;
-  crown.visible = false;
-  group.add(crown);
-
-  group.traverse((o) => { if (o.isMesh && o !== crown) o.castShadow = true; });
+  group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  const extras = soldierExtras(group, color);
 
   let walk = 0;
   return {
-    group, upper, crown, label, skin,
-    setName(name) {
-      group.remove(this.label);
-      this.label.material.map.dispose();
-      this.label = makeLabel(name, color);
-      this.label.position.y = 2.25;
-      group.add(this.label);
+    group, upper, skin, ...extras,
+    fire() {},
+    animateDead() {
+      group.rotation.z = Math.PI / 2;
+      group.position.y += 0.3;
     },
     setWeapon(idx) {
       // 0 = fusil, 1 = PM, 2 = sniper, 3 = pompe, 4 = pistolet, 5 = lance-roquettes
@@ -161,6 +180,7 @@ export function createSoldier(color, skin = 0) {
       body.position.y = on ? 0.2 : 0;
     },
     animate(dt, speed, pitch) {
+      group.rotation.z = 0;
       walk += dt * speed * 1.6;
       const a = speed > 0.5 ? Math.sin(walk) * 0.6 : 0;
       legL.rotation.x = a;
@@ -252,6 +272,16 @@ export function createViewModel() {
 
   group.add(rifle, smg, sniper, shotgun, pistol, rocket);
   const models = { rifle, smg, sniper, shotgun, pistol, rocket };
+  // v0.8 : armes modélisées sous Blender (gants + manche à la couleur du joueur) à la place des cubes.
+  const sleeve = new THREE.MeshStandardMaterial({ color: '#56606c', roughness: 0.8 });
+  if (assets.ready) {
+    for (const [w, m] of Object.entries(models)) {
+      const v = viewWeapon(w, sleeve);
+      if (!v) continue;
+      m.clear();
+      m.add(v);
+    }
+  }
 
   const flashMat = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.9, depthWrite: false, fog: false });
   const flash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), flashMat);
@@ -286,6 +316,7 @@ export function createViewModel() {
   return {
     group, muzzle,
     setWeapon,
+    setSleeve(color) { sleeve.color.set(color); },
     fire() {
       kick = current === 'sniper' || current === 'shotgun' || current === 'rocket' ? 1 : 0.6;
       flashT = 0.05;

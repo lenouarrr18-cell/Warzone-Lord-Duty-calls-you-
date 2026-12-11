@@ -124,10 +124,10 @@ function raySphere(o, d, cx, cy, cz, r) {
 
 // Hitbox joueur : sphère pour la tête, boîte pour le corps. (px,py,pz) = pieds.
 const BODY = { min: [0, 0, 0], max: [0, 0, 0] };
-export function rayPlayer(o, d, px, py, pz) {
-  const th = raySphere(o, d, px, py + 1.62, pz, 0.26);
+export function rayPlayer(o, d, px, py, pz, drop = 0) {
+  const th = raySphere(o, d, px, py + 1.62 - drop, pz, 0.26);
   BODY.min[0] = px - 0.36; BODY.min[1] = py; BODY.min[2] = pz - 0.36;
-  BODY.max[0] = px + 0.36; BODY.max[1] = py + 1.42; BODY.max[2] = pz + 0.36;
+  BODY.max[0] = px + 0.36; BODY.max[1] = py + 1.42 - drop; BODY.max[2] = pz + 0.36;
   const tb = rayBox(o, d, BODY, 1000);
   if (th === Infinity && tb === Infinity) return null;
   return th <= tb ? { t: th, head: true } : { t: tb, head: false };

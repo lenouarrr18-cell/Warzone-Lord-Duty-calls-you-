@@ -78,13 +78,24 @@ de Call of Duty et Fortnite, autour d'une mécanique originale : **la Seigneurie
 - **Nouvelle carte : Port de Minuit** (nuit, pluie, conteneurs, lampadaires).
 - Nouveaux défis du jour (relever des coéquipiers, gagner des duels, roquettes, fusil à pompe).
 
+## Nouveautés v0.8 — « Masterclass »
+
+- **Bots plus justes** : 3 niveaux de difficulté (*Facile*, *Normal*, *Difficile* = l'ancien niveau). Les salons publics sont en *Normal* avec une **aide adaptative** : si les joueurs meurent souvent face aux bots, ceux-ci visent moins bien, réagissent plus lentement et tirent par rafales plus courtes. En salon privé, le chef choisit la difficulté. En simulation, un joueur immobile meurt ~2× moins souvent qu'en v0.7 en *Normal*, ~4× moins en *Facile*.
+- **Modèles 3D faits sous Blender** : soldat articulé (squelette, 6 animations : repos, course, accroupi, glissade, à terre, mort) avec les 8 skins en accessoires, et 6 armes détaillées (vue FPS avec gants à ta couleur, et dans les mains des soldats). Ils sont générés par des scripts Python Blender (`tools/blender/`), exportés en glTF et compressés avec meshopt (~240 Ko au total). La visée verticale et le recul sont ajoutés par-dessus les animations.
+- **Graphismes** : post-traitement (*postprocessing*) avec bloom, tonalité ACES, étalonnage, vignette, anticrénelage SMAA, occlusion ambiante N8AO, reflets d'environnement tirés du ciel. **4 niveaux de qualité** (Bas, Moyen, Élevé, Ultra), choisis automatiquement (Moyen sur mobile, Élevé sur PC) et modifiables.
+- **Nouveau menu** : grand titre, onglets (Jouer, Profil, Classement, Amis, Réglages, Aide) et **ton soldat en 3D dans le décor**, avec ton skin et ton nom (il change d'arme de temps en temps). Onglet **Réglages** : qualité graphique, champ de vision (60–100°), sensibilité, volumes, affichage des FPS.
+- **S'accroupir et glisser** : `C` (ou ⤓ sur mobile) pour s'accroupir. La silhouette, et donc la hitbox, est plus basse, et on se déplace plus lentement. En plein sprint, `C` déclenche une **glissade** (élan qui retombe, son de frottement) ; sauter pendant la glissade garde l'élan. Les messages rapides passent sur `T`.
+- Régénérer les modèles : `npm run assets` (nécessite Blender 4 et numpy).
+
 ## Droits et licences
 
-Le jeu est la propriété de lenouarrr18-cell (voir [LICENSE](LICENSE)). Il utilise three.js et ws, sous licence MIT ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+Le jeu est la propriété de lenouarrr18-cell (voir [LICENSE](LICENSE)). Il utilise three.js, ws et pg (MIT), postprocessing (zlib) et n8ao (ISC) ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 
 ## Architecture
 ```
 client/   le jeu dans le navigateur (Three.js) : rendu, commandes, interface
+client/assets/  modèles glTF (soldat animé, armes) générés par Blender
+tools/blender/  scripts Python Blender qui fabriquent ces modèles
 server/   serveur Node.js + WebSocket : salles, règles, bots
 shared/   code commun client/serveur : carte, physique, armes, constantes
 docs/     concept du jeu et guide de mise en ligne
