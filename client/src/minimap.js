@@ -104,6 +104,15 @@ export class Minimap {
       g.stroke();
       g.setLineDash([]);
     }
+    // v1.2 : quads libres
+    g.fillStyle = '#7dff6a';
+    g.strokeStyle = '#0b1a08';
+    g.lineWidth = 1;
+    for (const q of s.quads ?? []) {
+      const [x, z] = this.toPx(q.x, q.z);
+      g.fillRect(x - dot * 0.55, z - dot * 0.4, dot * 1.1, dot * 0.8);
+      g.strokeRect(x - dot * 0.55, z - dot * 0.4, dot * 1.1, dot * 0.8);
+    }
     // Repères 📍 des coéquipiers
     for (const mk of s.marks ?? []) {
       const [x, z] = this.toPx(mk.x, mk.z);

@@ -1,6 +1,6 @@
 {
   "name": "dekizone",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Dekizone: The Final Battle — shooter multijoueur cross-play (PC, Android, iOS) dans le navigateur",
   "type": "module",
@@ -8,8 +8,9 @@
     "build": "esbuild client/src/main.js --bundle --format=esm --minify --sourcemap --target=es2022 --legal-comments=eof \"--banner:js=/*! Dekizone: The Final Battle - (c) 2026 lenouarrr18-cell. Tous droits reserves. Bibliotheques tierces (three.js MIT, postprocessing zlib, n8ao ISC) : voir licences.txt */\" --outfile=client/dist/main.js && cp THIRD_PARTY_NOTICES.md client/licences.txt",
     "dev": "npm run build && node server/index.js",
     "start": "node server/index.js",
-    "assets": "npm run assets:human && npm run assets:weapons",
+    "assets": "npm run assets:human && npm run assets:weapons && npm run assets:vehicles",
     "assets:human": "bash tools/blender/build_human.sh",
+    "assets:vehicles": "blender -b --factory-startup --python tools/blender/vehicles.py -- build/vehicles.glb && gltf-transform meshopt build/vehicles.glb client/assets/vehicles.glb",
     "assets:weapons": "blender -b --factory-startup --python tools/blender/weapons.py -- build/weapons.glb && gltf-transform meshopt build/weapons.glb client/assets/weapons.glb"
   },
   "engines": {

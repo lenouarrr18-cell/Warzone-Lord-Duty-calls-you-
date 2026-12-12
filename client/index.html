@@ -34,6 +34,7 @@
     <div id="vignette"></div>
     <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i></div>
     <div id="hitmarker"></div>
+    <div id="veh-prompt" class="hidden"></div>
     <div id="dmgdir"><i></i></div>
     <canvas id="minimap"></canvas>
     <div id="powers" class="hidden">
@@ -96,6 +97,7 @@
     <div class="tbtn" id="t-swap" data-a="swap">⇄</div>
     <div class="tbtn" id="t-score" data-a="score">☰</div>
     <div class="tbtn" id="t-view" data-a="view" title="Vue 1ʳᵉ / 3ᵉ personne">👁</div>
+    <div class="tbtn hidden" id="t-veh" data-a="veh" title="Monter / descendre du quad">🏍</div>
     <div class="tbtn" id="t-nade" data-a="nade">💣</div>
     <div class="tbtn hidden" id="t-strike" data-a="strike">☄</div>
     <div class="tbtn hidden" id="t-radar" data-a="radar">📡</div>
@@ -174,7 +176,8 @@
           s'il reste 4 s à côté de toi, il te relève. Si toute l'escouade est à terre, elle est éliminée.</p>
         <p><b>🏅 Duel de Seigneurs :</b> 2 contre 2, 100 de tribut d'équipe pour gagner. Avec un compte, chaque duel fait monter ou descendre ta cote
           (Bronze, Argent, Or, Platine, Diamant, Légende). Nouvelle saison chaque mois.</p>
-        <p><b>🆕 v1.1 :</b> <b>vue à la 3ᵉ personne</b> — touche <b>P</b> (ou 👁 sur mobile). En visant, tu repasses en vue FPS. Soldats allégés automatiquement sur mobile, cape en tissu.</p>
+        <p><b>🆕 v1.2 « Moteurs » :</b> les <b>quads</b> ! Approche-toi d'un quad (carré vert sur la mini-carte) et appuie sur <b>E</b> (bouton 🏍 sur mobile). Avance/recule avec ZQSD/WASD ou le joystick, la souris ou le doigt pour regarder. À pleine vitesse, tu renverses les ennemis ; mais on peut te tirer dessus, et un quad détruit explose !</p>
+        <p><b>v1.1 :</b> <b>vue à la 3ᵉ personne</b> — touche <b>P</b> (ou 👁 sur mobile). En visant, tu repasses en vue FPS. Soldats allégés automatiquement sur mobile, cape en tissu.</p>
         <p><b>v1.0 :</b> soldats <b>réalistes</b> (MakeHuman : vrais visages, peau détaillée, 5 teints) et <b>killcam</b> — quand tu tombes, la caméra te montre ton tueur avec son arme, la distance et ses PV restants.</p>
         <p><b>v0.9 :</b> <b>escalade</b> — saute en avançant face à une caisse, un muret ou un conteneur bas (jusqu'à ~2 m) pour te hisser dessus.
           Nouvelle carte <b>🌋 Volcan de Cendres</b> : ne marche pas dans la lave (elle brûle, l'armure ne protège pas). Des chiffres de dégâts s'affichent sur ta cible.</p>
@@ -183,10 +186,10 @@
         <p><b>🔒 Salon privé :</b> tu reçois un code à donner à tes potes. Le chef du salon choisit le mode, la carte et les bots, puis lance la partie.</p>
         <p><b>Armes :</b> 1 Fusil · 2 PM · 3 Sniper · 4 Fusil à pompe · 5 Pistolet · 6 Lance-roquettes (seulement dans la Final Battle).</p>
         <p class="pc"><b>PC :</b> ZQSD/WASD bouger · Souris viser · Clic gauche tirer · Clic droit viser/lunette ·
-          Maj sprint · Espace sauter (en avançant face à un rebord : escalade) · <b>C s'accroupir (en sprint : glissade)</b> · R recharger · G grenade · 1 à 6 ou molette changer d'arme · T messages rapides · B repère (équipe) · P vue 1ʳᵉ/3ᵉ personne · Tab scores · Échap pause.
+          Maj sprint · Espace sauter (en avançant face à un rebord : escalade) · <b>C s'accroupir (en sprint : glissade)</b> · R recharger · G grenade · 1 à 6 ou molette changer d'arme · T messages rapides · B repère (équipe) · P vue 1ʳᵉ/3ᵉ personne · <b>E monter/descendre du quad</b> · Tab scores · Échap pause.
           Seigneur : F frappe royale (là où tu vises) · V radar</p>
         <p class="mobile"><b>Mobile :</b> pouce gauche = joystick (pousse à fond pour sprinter) · glisse à droite pour viser ·
-          FEU (tu peux viser en glissant dessus) · ◎ lunette · ⤒ saut (face à un rebord : escalade) · ⤓ s'accroupir (en sprint : glissade) · ↻ recharger · ⇄ arme · 💣 grenade · 👁 vue 1ʳᵉ/3ᵉ personne.
+          FEU (tu peux viser en glissant dessus) · ◎ lunette · ⤒ saut (face à un rebord : escalade) · ⤓ s'accroupir (en sprint : glissade) · ↻ recharger · ⇄ arme · 💣 grenade · 👁 vue 1ʳᵉ/3ᵉ personne · 🏍 monter/descendre du quad (apparaît près d'un quad).
           Seigneur : ☄ frappe royale là où tu vises · 📡 radar. Une aide à la visée t'aide au tactile.</p>
         <p><b>Astuce iPhone/Android :</b> « Partager → Sur l'écran d'accueil » pour jouer en plein écran comme une vraie appli.</p>
       </div>

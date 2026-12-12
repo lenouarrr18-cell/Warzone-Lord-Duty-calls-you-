@@ -1,4 +1,4 @@
-# Dekizone — poses du soldat (IK) cuites en animations FK : strafe, idle, run, death, downed, crouch, slide.
+# Dekizone — poses du soldat (IK) cuites en animations FK : strafe, idle, run, death, downed, crouch, slide, drive.
 # Partagé par les générateurs de personnages. Le squelette attendu : hips, spine, chest, neck, head, gun,
 # upper_arm/lower_arm/hand/thigh/shin/foot .R/.L (personnage tourné vers +Y, ~1,85 m).
 # K met les positions à l'échelle de la morphologie (1 = bassin à 0,93 m).
@@ -154,6 +154,24 @@ def bake_animations(arm, K=1.0):
         return p
 
 
+    def anim_drive(t):
+        """v1.2 : assis sur le quad, mains au guidon (repère du quad : selle à 0,86 m, guidon à 0,99 m)."""
+        b = math.sin(t * 2 * math.pi)
+        p = stance()
+        p['hips'] = ((0, -0.2, 0.95 + 0.006 * b), (0, 0, 0))
+        p['spine'] = (-14, 0, 0)
+        p['chest'] = (-6 + b, 0, 0)
+        p['neck'] = (6, 0, 0)
+        p['head'] = (10, 0, 0)
+        p['gun'] = ((0, -0.15, 0), (0, 0, 0), 0.001)
+        p['hand.R'] = ('world', (0.3, 0.3, 1.0))
+        p['hand.L'] = ('world', (-0.3, 0.3, 1.0))
+        p['foot.L'] = (-0.26, 0.1, 0.46)
+        p['foot.R'] = (0.26, 0.1, 0.46)
+        p['poles'] = {'R': (0.9, -0.3, 0.9), 'L': (-0.9, -0.3, 0.9), 'kR': (0.35, 1.0, 1.2), 'kL': (-0.35, 1.0, 1.2)}
+        return p
+
+
     ANIMS = [  # nom, images, fonction
         ('strafe', 16, anim_strafe),
         ('idle', 48, anim_idle),
@@ -162,6 +180,7 @@ def bake_animations(arm, K=1.0):
         ('downed', 32, anim_downed),
         ('crouch', 48, anim_crouch),
         ('slide', 12, anim_slide),
+        ('drive', 24, anim_drive),
     ]
 
     ORDER = [b.name for b in arm_data.bones]  # parents avant enfants

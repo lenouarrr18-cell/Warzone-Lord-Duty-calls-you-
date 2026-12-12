@@ -6,6 +6,7 @@ import { WEAPONS, WEAPON_ORDER, CLASSIC_LOADOUT, damageAt } from '../shared/weap
 import { raycastBoxes, rayGround, rayPlayer, stepProjectile, surfaceHeight } from '../shared/physics.js';
 import { BotBrain } from './bot.js';
 import { BattleRoyale } from './battleroyale.js';
+import { Garage } from './vehicles.js';
 import { levelInfo, eloDelta, RATING_START } from '../shared/progression.js';
 
 const COLORS = [
@@ -63,6 +64,7 @@ export class Room {
     this.shells = [];
     this.rockets = [];
     this.nadeId = 1;
+    this.garage = new Garage(this);
     this.applyMode(mode);
   }
 
@@ -72,6 +74,7 @@ export class Room {
     this.duel = this.mode === 'duel';
     this.teamMode = ['coop', 'teams', 'duel', 'brsquad'].includes(this.mode);
     this.br = C.BR_MODES.includes(this.mode) ? new BattleRoyale(this) : null;
+    this.garage.reset(this.map, !!this.br);
   }
 
   winTarget() {
@@ -191,6 +194,7 @@ export class Room {
   removePlayer(id) {
     const p = this.players.get(id);
     if (!p) return;
+    this.garage.exit(p, false);
     this.players.delete(id);
     if (this.lordId === id) { this.lordId = null; this.capper = null; this.capProgress = 0; this.capSide = null; }
     if (this.capper === id) { this.capper = null; }
@@ -288,6 +292,7 @@ export class Room {
     p.x = best.x; p.y = 0; p.z = best.z; p.vy = 0; p.onGround = true;
     p.yaw = Math.atan2(p.x, p.z); // regarde vers la forteresse
     p.pitch = 0;
+    this.garage.exit(p, false);
     p.hp = C.MAX_HP; p.alive = true;
     p.armor = 0; p.downed = false; p.downedBy = null; p.reviveProg = 0;
     p.protectUntil = t + C.SPAWN_PROTECTION * 1000;
@@ -327,6 +332,7 @@ export class Room {
       case 'weapon':
         if (WEAPONS[msg.w] && p.weapon !== msg.w && p.owned.includes(msg.w) && !p.downed) { p.weapon = msg.w; p.reloadUntil = 0; }
         return;
+      case 'veh': return this.garage.onMessage(p, msg);
       case 'ping': return this.send(p, { t: 'pong', c: msg.c, s: now() });
       default:
     }
@@ -396,6 +402,7 @@ export class Room {
     const t = now();
     const dt = (t - p.lastStateAt) / 1000;
     p.lastStateAt = t;
+    if (p.veh) { this.garage.onDriverState(p, m, dt); return; }
     const dist = Math.hypot(m.x - p.x, m.z - p.z);
     const crouch = p.downed ? 0 : [0, 1, 2].includes(m.c) ? m.c : 0;
     const maxDist = (p.downed ? C.DOWN_SPEED * 2 : crouch === 2 ? C.SLIDE_SPEED * 1.2 : C.SPRINT_SPEED * 1.3) * Math.max(dt, 0.034) + 0.8;
@@ -440,7 +447,7 @@ export class Room {
 
   // Tir validé par le serveur (cadence, munitions), utilisé par les humains et les bots.
   tryFire(p, o, d, rewindT, tolerance = 1) {
-    if (this.phase !== 'play' || !p.alive || p.downed) return false;
+    if (this.phase !== 'play' || !p.alive || p.downed || p.veh) return false;
     const t = now();
     this.finishReload(p, t);
     if (p.reloadUntil) return false;
@@ -478,11 +485,14 @@ export class Room {
     if (w.pellets) {
       // Fusil à pompe : plusieurs plombs, dégâts additionnés par cible.
       const per = new Map();
+      const vehDmg = new Map();
       for (let i = 0; i < w.pellets; i++) {
         const pd = [d[0] + gauss() * w.pelletSpread, d[1] + gauss() * w.pelletSpread, d[2] + gauss() * w.pelletSpread];
         const l = Math.hypot(...pd);
         const dd = pd.map((v) => v / l);
         const { hitT, target, head } = this.traceRay(p, o, dd, w.range, rewindT);
+        const vh = this.garage.trace(p, o, dd, hitT);
+        if (vh.v) { vehDmg.set(vh.v, (vehDmg.get(vh.v) ?? 0) + damageAt(w, vh.t)); continue; }
         if (!target) continue;
         const cur = per.get(target) ?? { dmg: 0, head: false };
         cur.dmg += damageAt(w, hitT) * (head ? w.headMult : 1);
@@ -493,11 +503,15 @@ export class Room {
       const e = [o[0] + d[0] * hitT, o[1] + d[1] * hitT, o[2] + d[2] * hitT];
       this.broadcast({ t: 'shot', id: p.id, w: w.id, o: o.map(r2), e: e.map(r2), h: per.size ? 1 : 0 }, p);
       for (const [target, { dmg, head }] of per) this.damage(target, p, this.scaleDmg(p, target, dmg), head);
+      for (const [v, dmg] of vehDmg) this.garage.damage(v, p, dmg * C.QUAD_GUN_MULT);
       return;
     }
-    const { hitT, target, head } = this.traceRay(p, o, d, w.range, rewindT);
+    const tr = this.traceRay(p, o, d, w.range, rewindT);
+    const vh = this.garage.trace(p, o, d, tr.hitT);
+    const hitT = vh.v ? vh.t : tr.hitT, target = vh.v ? null : tr.target, head = tr.head;
     const e = [o[0] + d[0] * hitT, o[1] + d[1] * hitT, o[2] + d[2] * hitT];
-    this.broadcast({ t: 'shot', id: p.id, w: w.id, o: o.map(r2), e: e.map(r2), h: target ? 1 : 0 }, p);
+    this.broadcast({ t: 'shot', id: p.id, w: w.id, o: o.map(r2), e: e.map(r2), h: target || vh.v ? 1 : 0 }, p);
+    if (vh.v) this.garage.damage(vh.v, p, this.scaleDmg(p, vh.v, damageAt(w, hitT)) * C.QUAD_GUN_MULT);
     if (target) this.damage(target, p, this.scaleDmg(p, target, damageAt(w, hitT) * (head ? w.headMult : 1)), head);
   }
 
@@ -566,6 +580,7 @@ export class Room {
 
   // Escouades : joueur à terre (il rampe et peut être relevé par un coéquipier).
   knock(p, attacker, cause) {
+    this.garage.exit(p, true);
     p.downed = true;
     p.hp = C.MAX_HP;
     p.downedBy = attacker !== p ? attacker.id : null;
@@ -587,6 +602,7 @@ export class Room {
 
   kill(victim, killer, head, cause = 'gun') {
     if (!victim.alive) return;
+    this.garage.exit(victim, false);
     victim.alive = false;
     victim.hp = 0;
     victim.downed = false;
@@ -654,7 +670,9 @@ export class Room {
   explode(x, y, z, radius, maxDmg, ownerId, cause) {
     this.broadcast({ t: 'boom', x: r2(x), y: r2(y), z: r2(z), k: cause });
     const owner = this.players.get(ownerId);
-    if (!owner || this.phase !== 'play') return;
+    if (this.phase !== 'play') return;
+    this.garage.blast(x, y, z, radius, maxDmg, owner ?? null, cause);
+    if (!owner) return;
     const c = [x, y, z];
     for (const q of [...this.players.values()]) {
       if (!q.alive || (q !== owner && !this.isEnemy(owner, q))) continue;
@@ -684,6 +702,7 @@ export class Room {
         const h = rayPlayer(o, r.d, q.x, q.y - (q.downed ? 1 : 0), q.z, q.crouch ? C.CROUCH_DROP : 0);
         if (h && h.t < hit) hit = h.t;
       }
+      if (owner) { const vh = this.garage.trace(owner, o, r.d, hit); if (vh.v) hit = vh.t; }
       r.dist += step;
       if (hit <= step || r.dist > WEAPONS.rocket.range) {
         const k = Math.max(0, Math.min(hit, step) - 0.15);
@@ -849,6 +868,7 @@ export class Room {
     this.mapId = this.private && this.cfg.map >= 0 ? this.cfg.map : (this.mapId + 1) % MAPS.length;
     this.map = getMap(this.mapId);
     if (this.br) this.br.reset();
+    this.garage.reset(this.map, !!this.br);
     this.broadcast({ t: 'round', map: this.mapId, loot: this.br ? this.br.lootList() : null, mode: this.mode });
     for (const p of this.players.values()) { p.alive = false; p.downed = false; } // espacement calculé seulement entre nouveaux arrivants
     this.balanceBots();
@@ -955,6 +975,7 @@ export class Room {
       else this.updateCapture(dt);
       this.updateProjectiles(dt, t);
       this.updateLava(dt);
+      this.garage.update(dt, t);
     }
 
     const snap = [];
@@ -977,6 +998,7 @@ export class Room {
       },
       n: this.nades.map((n) => [n.id, r2(n.x), r2(n.y), r2(n.z)]),
       r: this.rockets.map((r) => [r.id, r2(r.x), r2(r.y), r2(r.z), r3(r.d[0]), r3(r.d[1]), r3(r.d[2])]),
+      v: this.garage.snapshot(),
     });
 
     this.rosterTimer += dt;

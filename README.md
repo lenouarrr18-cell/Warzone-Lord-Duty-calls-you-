@@ -78,6 +78,17 @@ de Call of Duty et Fortnite, autour d'une mécanique originale : **la Seigneurie
 - **Nouvelle carte : Port de Minuit** (nuit, pluie, conteneurs, lampadaires).
 - Nouveaux défis du jour (relever des coéquipiers, gagner des duels, roquettes, fusil à pompe).
 
+## Nouveautés v1.2 — « Moteurs »
+
+- **Premier véhicule : le quad.** 4 quads garés près des points d'apparition sur chaque carte (6 dans la Final Battle), placés là où ils ont le plus de piste dégagée. Ils apparaissent en carrés verts sur la mini-carte quand ils sont libres.
+- **Monter / descendre** : touche `E` près d'un quad (bouton 🏍 sur mobile, qui apparaît à côté d'un quad). On ressort à côté du quad, jamais dans un mur.
+- **Conduite arcade** : avancer / freiner / reculer avec ZQSD/WASD ou le joystick, braquer à gauche et à droite ; plus on roule vite, moins on braque. Caméra de poursuite qui ne traverse pas les murs, se recentre derrière le quad quand on ne la bouge plus et recule avec la vitesse. Le quad monte les petites marches, glisse le long d'un mur pris de biais et rebondit sur un mur pris de face. Bruit de moteur synthétisé qui monte dans les tours (on entend aussi les quads des autres).
+- **Le pilote est assis** sur la selle, mains au guidon (nouvelle animation Blender « drive »). Il ne peut pas tirer, mais sa tête dépasse : on peut le viser.
+- **Écrasement** : à plus de 7 m/s, un quad renverse les ennemis (de 65 à 110 dégâts selon la vitesse).
+- **On peut le détruire** : 220 points de structure. Les balles l'abîment un peu, les grenades, roquettes et frappes royales beaucoup. Détruit, il **explose** (5 m, jusqu'à 90 dégâts), éjecte son pilote, fume puis réapparaît à son garage au bout de 30 s. Il fume déjà quand il est très abîmé.
+- Le serveur reste l'autorité : vitesse maximale contrôlée, position du quad vérifiée, tirs et explosions calculés côté serveur.
+- Modèle 3D fait sous Blender (`tools/blender/vehicles.py`, 33 Ko, roues séparées qui tournent et braquent) ; régénérer : `npm run assets:vehicles`.
+
 ## Nouveautés v1.1 — « Regards »
 
 - **Vue à la 3ᵉ personne** : touche `P`, bouton 👁 sur mobile, ou case dans *Réglages*. La caméra se place par-dessus l'épaule droite et ne traverse pas les murs. Le tir vise exactement ce qui est sous le réticule, mais part de tes yeux (pas de tir à travers les coins). En visant (clic droit / ◎), on repasse en vue FPS pour la précision et la lunette.
@@ -117,7 +128,7 @@ Le jeu est la propriété de lenouarrr18-cell (voir [LICENSE](LICENSE)). Il util
 ## Architecture
 ```
 client/   le jeu dans le navigateur (Three.js) : rendu, commandes, interface
-client/assets/  modèles glTF (soldat animé, armes) générés par Blender
+client/assets/  modèles glTF (soldat animé, armes, véhicules) générés par Blender
 tools/blender/  scripts Python Blender qui fabriquent ces modèles
 server/   serveur Node.js + WebSocket : salles, règles, bots
 shared/   code commun client/serveur : carte, physique, armes, constantes

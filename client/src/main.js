@@ -11,6 +11,8 @@ import { Graphics, QUALITY } from './graphics.js';
 import { loadAssets } from './assets.js';
 import { createSoldier, createViewModel, makeCrown, createGrenade, createLoot, createRocket } from './models.js';
 import { Minimap } from './minimap.js';
+import { Vehicles } from './vehicles.js';
+import { stepQuad, QUAD_SEAT, QUAD_ENTER_DIST, QUAD_MAX_SPEED } from '../../shared/vehicle.js';
 import { Hud, esc } from './hud.js';
 import { Sfx } from './audio.js';
 import { Effects } from './effects.js';
@@ -203,9 +205,15 @@ const me = {
   nades: C.NADE_COUNT, lastNade: 0, strikeReady: 0, radarReady: 0, radarUntil: 0, owned: [...CLASSIC_LOADOUT],
   armor: 0, downed: false, revive: 0,
   eye: C.EYE_HEIGHT, crouch: 0, slideT: 0, slideReady: 0, slideDir: [0, -1],
+  veh: null, // v1.2 : quad conduit { id, x, y, z, yaw, speed, steer, vy } (prédit localement)
 };
 for (const k of WEAPON_ORDER) me.ammo[k] = WEAPONS[k].mag;
 const remotes = new Map();
+const vehicles = new Vehicles(scene);
+let vehLook = 0;     // temps depuis le dernier mouvement de caméra (recentrage derrière le quad)
+let vehReqAt = 0;
+let driveDist = 5;
+let vehPromptTxt = null;
 const roster = new Map();
 let game = { l: null, c: null, cp: 0, ct: 0, ph: 'play' };
 let sendAcc = 0;
@@ -641,6 +649,9 @@ function leaveGame(reason) {
   myId = null;
   for (const r of remotes.values()) { scene.remove(r.model.group); r.model.dispose(); }
   remotes.clear();
+  vehicles.clear();
+  me.veh = null;
+  sfx.engine(0, 0);
   roster.clear();
   $('menu').classList.remove('hidden');
   $('hud').classList.add('hidden');
@@ -799,6 +810,7 @@ function handlers(name) {
       me.x = m.x; me.y = m.y; me.z = m.z; me.vy = 0; me.yaw = m.yaw; me.pitch = 0;
       me.alive = true; me.hp = C.MAX_HP; me.reloadUntil = 0;
       me.downed = false; me.armor = 0; me.revive = 0;
+      me.veh = null;
       if (lobbyOpen) enterGame();
       for (const k of WEAPON_ORDER) me.ammo[k] = WEAPONS[k].mag;
       me.nades = m.nades ?? C.NADE_COUNT;
@@ -844,9 +856,29 @@ function handlers(name) {
         if (!me.alive && game.ph === 'play') hud.showDeath(`${m.sq ? 'Escouade éliminée' : 'Éliminé'} · #${m.place} sur ${m.total}`, 'Tu regardes la fin de la Final Battle (clic / tap pour changer de joueur)');
       }, 2500);
     },
-    correct(m) { me.x = m.x; me.y = m.y; me.z = m.z; me.vy = 0; me.mantle = null; },
+    correct(m) {
+      if (m.veh && me.veh) { Object.assign(me.veh, { x: m.x, y: m.y, z: m.z, speed: 0, vy: 0 }); return; }
+      me.x = m.x; me.y = m.y; me.z = m.z; me.vy = 0; me.mantle = null;
+    },
+    // v1.2 : montée / descente du quad (réponse du serveur).
+    veh(m) {
+      if (m.in) {
+        me.veh = { id: m.id, x: m.x, y: m.y, z: m.z, yaw: m.yaw, speed: 0, steer: 0, vy: 0 };
+        me.aiming = false; me.reloadUntil = 0; me.slideT = 0; me.mantle = null;
+        vehLook = 0;
+        driveDist = 2.5;
+        me.yaw = m.yaw; me.pitch = -0.15;
+        sfx.tone(70, 0.35, 'sawtooth', 0.12); sfx.tone(110, 0.25, 'sawtooth', 0.1, 0.25);
+        hud.banner(isTouch ? '🏍 EN SELLE ! Joystick pour conduire · 🏍 pour descendre' : '🏍 EN SELLE ! ZQSD/WASD pour conduire · [E] pour descendre', 'small');
+      } else {
+        me.veh = null;
+        me.x = m.x; me.y = m.y; me.z = m.z; me.vy = 0; me.onGround = false; me.mantle = null;
+        sfx.engine(0, 0);
+      }
+    },
     snap(m) {
       game = m.g;
+      vehicles.onSnap(m.v ?? [], m.st);
       const seen = new Set();
       for (const [id, x, y, z, yaw, pitch, hp, alive, widx, rev, ar, cr] of m.p) {
         seen.add(id);
@@ -951,6 +983,12 @@ function handlers(name) {
     hit(m) {
       hud.hitmarker(m.head, m.kill || m.down);
       sfx.hit(m.head);
+      if (m.veh) {
+        const q = vehicles.map.get(-m.v);
+        if (q) damageNumber(q.pos, m.dmg, false, m.kill);
+        if (m.kill) hud.banner('💥 QUAD DÉTRUIT', 'small');
+        return;
+      }
       const victim = remotes.get(m.v);
       if (victim) { victim.model.hurt(); damageNumber(victim.pos, m.dmg, m.head, m.kill || m.down); }
       if (m.down) hud.banner(`🩸 ${nameOf(m.v)} À TERRE`, 'small');
@@ -969,7 +1007,7 @@ function handlers(name) {
     boom(m) {
       const pos = new THREE.Vector3(m.x, m.y, m.z);
       const dist = pos.distanceTo(camera.position);
-      fx.explosion(pos, m.k === 'strike' ? C.STRIKE_RADIUS : m.k === 'rocket' ? C.ROCKET_RADIUS : C.NADE_RADIUS);
+      fx.explosion(pos, m.k === 'strike' ? C.STRIKE_RADIUS : m.k === 'rocket' ? C.ROCKET_RADIUS : m.k === 'quad' ? 5 : C.NADE_RADIUS);
       sfx.boom(dist);
       shake = Math.max(shake, Math.max(0, 1 - dist / 25));
     },
@@ -994,7 +1032,7 @@ function handlers(name) {
       sfx.radar();
     },
     kill(m) {
-      const how = m.c === 'nade' ? ' 💣 ' : m.c === 'strike' ? ' ☄ ' : m.c === 'rocket' ? ' 🚀 ' : m.c === 'bleed' ? ' 🩸 ' : m.head ? ' 🎯 ' : ' ☠ ';
+      const how = m.c === 'quad' ? ' 🏍 ' : m.c === 'nade' ? ' 💣 ' : m.c === 'strike' ? ' ☄ ' : m.c === 'rocket' ? ' 🚀 ' : m.c === 'bleed' ? ' 🩸 ' : m.head ? ' 🎯 ' : ' ☠ ';
       const icon = m.reg ? ` 👑${how.trim()} ` : m.k === m.v ? ' 💀 ' : how;
       if (m.c === 'zone') hud.feed(`${feedName(m.v)} 🌀 <span class="say">avalé par la zone</span>`);
       else if (m.c === 'lava') hud.feed(`${feedName(m.v)} 🌋 <span class="say">a fini dans la lave</span>`);
@@ -1002,6 +1040,8 @@ function handlers(name) {
       if (m.v === myId) {
         me.alive = false;
         me.downed = false;
+        me.veh = null;
+        sfx.engine(0, 0);
         killerId = m.k === m.v ? null : m.k;
         const kr = killerId != null ? remotes.get(killerId) : null;
         killcam = kr && m.c !== 'zone' && m.c !== 'lava' ? { t: 0, from: camera.position.clone(), orbit: 0 } : null;
@@ -1084,6 +1124,8 @@ function handlers(name) {
       loadMap(m.map ?? 0);
       if (lobbyOpen) enterGame();
       if (changing) hideLoading(1100);
+      vehicles.clear();
+      me.veh = null;
       hud.feed(`🗺️ Carte : <b>${esc(map.name)}</b>`);
       hud.hideDeath();
       strikes = [];
@@ -1326,7 +1368,7 @@ function updateRemotes(dt) {
     r.pos.set(s.x, s.y, s.z);
     const speed = dt > 0 ? Math.hypot(r.pos.x - r.lastPos.x, r.pos.z - r.lastPos.z) / dt : 0;
     // Bruits de pas des autres joueurs (gauche/droite selon leur position).
-    if (r.alive && speed > 2.5 && speed < 15) {
+    if (r.alive && !r.driving && speed > 2.5 && speed < 15) {
       r.stepAcc = (r.stepAcc ?? 0) + dt * speed;
       if (r.stepAcc > 2.3) {
         r.stepAcc = 0;
@@ -1338,6 +1380,10 @@ function updateRemotes(dt) {
     const g = r.model.group;
     g.position.copy(r.pos);
     g.rotation.y = s.yaw;
+    // v1.2 : pilote assis sur son quad.
+    const qv = r.alive ? vehicles.ofDriver(id) : null;
+    if (qv) { g.position.copy(qv.pos); g.rotation.y = qv.yaw; }
+    if (r.model.setDriving && r.driving !== !!qv) { r.driving = !!qv; r.model.setDriving(r.driving); }
     if (r.alive) {
       // Vitesse dans le repère du soldat : avant/arrière et pas chassés.
       const vx = dt > 0 ? (r.pos.x - r.lastPos.x) / dt : 0, vz = dt > 0 ? (r.pos.z - r.lastPos.z) / dt : 0;
@@ -1465,7 +1511,8 @@ function placeTpsCamera(dt) {
 }
 // Son propre soldat, visible seulement en 3ᵉ personne.
 function updateMyModel(dt) {
-  const show = tpsActive();
+  const driving = !!me.veh && me.alive && playing;
+  const show = tpsActive() || driving;
   const info = roster.get(myId);
   const key = `${info?.color ?? colorOf(myId)}|${info?.skin ?? 0}`;
   if (show && (!myModel || myModelKey !== key)) {
@@ -1481,6 +1528,14 @@ function updateMyModel(dt) {
   myModel.group.visible = show;
   if (!show) { myLast.set(me.x, me.y, me.z); return; }
   myModel.label.visible = false;
+  myModel.setDriving?.(driving);
+  if (driving) {
+    myModel.group.position.set(me.veh.x, me.veh.y, me.veh.z);
+    myModel.group.rotation.y = me.veh.yaw;
+    myLast.set(me.x, me.y, me.z);
+    myModel.animate(dt, 0, 0, 0, 0, 0);
+    return;
+  }
   myModel.group.position.set(me.x, me.y, me.z);
   myModel.group.rotation.y = me.yaw;
   const vx = dt > 0 ? (me.x - myLast.x) / dt : 0, vz = dt > 0 ? (me.z - myLast.z) / dt : 0;
@@ -1506,6 +1561,54 @@ function tpsAim() {
   const dx = o[0] + d[0] * t - me.x, dy = o[1] + d[1] * t - (me.y + me.eye), dz = o[2] + d[2] * t - me.z;
   const len = Math.hypot(dx, dy, dz) || 1;
   return { yaw: Math.atan2(-dx, -dz), pitch: Math.asin(Math.max(-1, Math.min(1, dy / len))) };
+}
+
+// ---------- v1.2 : conduite du quad ----------
+function nearQuad() {
+  if (!playing || !me.alive || me.veh || me.downed || game.ph !== 'play') return null;
+  return vehicles.nearest(me.x, me.y, me.z, QUAD_ENTER_DIST);
+}
+function toggleVehicle() {
+  const t = performance.now();
+  if (!net || t - vehReqAt < 400) return;
+  if (me.veh) { vehReqAt = t; net.send({ t: 'veh', a: 0 }); return; }
+  const q = nearQuad();
+  if (q) { vehReqAt = t; net.send({ t: 'veh', a: 1, id: q.id }); }
+}
+function drive(inp, dt) {
+  const v = me.veh;
+  me.aiming = false; me.crouch = 1; me.slideT = 0; me.mantle = null;
+  const throttle = Math.max(-1, Math.min(1, inp.moveY));
+  const steer = Math.max(-1, Math.min(1, -inp.moveX));
+  const before = Math.abs(v.speed);
+  if (stepQuad(v, map.boxes, dt, throttle, steer) && before > 5) {
+    shake = Math.max(shake, Math.min(0.8, before / 20));
+    sfx.tone(60, 0.18, 'sawtooth', 0.18);
+  }
+  me.x = v.x; me.y = v.y + QUAD_SEAT; me.z = v.z; me.vy = 0; me.onGround = true;
+  me.speed = Math.abs(v.speed);
+  // La caméra se replace derrière le quad quand on ne la bouge plus.
+  if (inp.lookX || inp.lookY) vehLook = 0; else vehLook += dt;
+  if (vehLook > 0.9 && Math.abs(v.speed) > 1) {
+    const k = Math.min(1, dt * 2.4);
+    me.yaw = lerpAngle(me.yaw, v.yaw, k);
+    me.pitch += (-0.15 - me.pitch) * k;
+  }
+  if (inp.veh) toggleVehicle();
+  if (inp.view) setThirdPerson(!thirdPerson);
+  lastFired = inp.fire;
+}
+function placeDriveCamera(dt) {
+  const v = me.veh;
+  tpsEye.set(v.x, v.y + 1.75, v.z);
+  const d = dirFromAngles(me.yaw, me.pitch);
+  const dist = 4.6 + Math.min(1.6, Math.abs(v.speed) * 0.09);
+  tpsWant.set(tpsEye.x - d[0] * dist, tpsEye.y - d[1] * dist + 0.5, tpsEye.z - d[2] * dist);
+  const k = clipCamera(tpsEye, tpsWant, tmpV, 0.3);
+  driveDist = k < driveDist ? k : driveDist + (k - driveDist) * Math.min(1, dt * 3);
+  const f = driveDist / (tpsWant.distanceTo(tpsEye) || 1);
+  camera.position.lerpVectors(tpsEye, tpsWant, f);
+  camera.rotation.set(me.pitch - 0.05, me.yaw, 0);
 }
 
 // Killcam : on monte d'abord au-dessus de son corps, puis la caméra file se placer face au tueur
@@ -1587,7 +1690,10 @@ function update(dt) {
     if (inp.mark) placeMark();
   }
 
-  if (playing && me.alive && game.ph === 'play') {
+  if (playing && me.alive && game.ph === 'play' && me.veh) {
+    drive(inp, dt);
+  } else if (playing && me.alive && game.ph === 'play') {
+    if (inp.veh) toggleVehicle();
     // Déplacement (prédiction locale, même physique que le serveur)
     let f = inp.moveY;
     let s = inp.moveX;
@@ -1682,7 +1788,9 @@ function update(dt) {
 
   // Caméra
   const WEAPON = WEAPONS[me.weapon];
-  if (tpsActive()) {
+  if (me.veh && me.alive && playing) {
+    placeDriveCamera(dt);
+  } else if (tpsActive()) {
     placeTpsCamera(dt);
   } else if (me.alive || !playing) {
     camera.position.set(me.x, me.y + (me.downed && playing ? C.DOWN_EYE : playing ? me.eye : C.EYE_HEIGHT), me.z);
@@ -1712,11 +1820,11 @@ function update(dt) {
     camera.rotation.y += (Math.random() - 0.5) * shake * 0.05;
     shake = Math.max(0, shake - dt * 2.5);
   }
-  const targetFov = me.aiming ? WEAPON.zoomFov * (settings.fov / 75) : settings.fov;
+  const targetFov = me.aiming ? WEAPON.zoomFov * (settings.fov / 75) : settings.fov + (me.veh ? Math.abs(me.veh.speed) / QUAD_MAX_SPEED * 12 : 0);
   camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14);
   camera.updateProjectionMatrix();
   const scoped = me.aiming && me.weapon === 'sniper' && camera.fov < 35;
-  view.group.visible = me.alive && !scoped && !me.downed && !tpsActive();
+  view.group.visible = me.alive && !scoped && !me.downed && !tpsActive() && !me.veh;
   updateMyModel(dt);
   view.update(dt, { speed: me.speed, aiming: me.aiming, onGround: me.onGround, reloading: !!me.reloadUntil || !!me.mantle });
 
@@ -1725,11 +1833,16 @@ function update(dt) {
     sendAcc += dt;
     if (sendAcc >= 1 / C.STATE_RATE) {
       sendAcc = 0;
-      net.send({ t: 'state', c: me.crouch, x: Math.round(me.x * 100) / 100, y: Math.round(me.y * 100) / 100, z: Math.round(me.z * 100) / 100, yaw: Math.round(me.yaw * 1000) / 1000, pitch: Math.round(me.pitch * 1000) / 1000 });
+      const r2 = (v) => Math.round(v * 100) / 100;
+      const st = { t: 'state', c: me.crouch, x: r2(me.x), y: r2(me.y), z: r2(me.z), yaw: Math.round(me.yaw * 1000) / 1000, pitch: Math.round(me.pitch * 1000) / 1000 };
+      if (me.veh) Object.assign(st, { x: r2(me.veh.x), y: r2(me.veh.y), z: r2(me.veh.z), vy: Math.round(me.veh.yaw * 1000) / 1000, sp: r2(me.veh.speed), st: r2(me.veh.steer) });
+      net.send(st);
     }
   }
 
+  vehicles.update(dt, net ? net.serverNow() - C.INTERP_DELAY : 0, me.veh, fx);
   updateRemotes(dt);
+  updateVehicleUi();
   world.update(dt, game, colorOf, camera);
   updateZone(dt);
   if (playing) {
@@ -1766,9 +1879,38 @@ function update(dt) {
         loot: game.br ? [...lootMeshes.values()].filter((l) => Math.hypot(l.position.x - me.x, l.position.z - me.z) < 35).map((l) => ({ x: l.position.x, z: l.position.z })) : null,
         capColor: game.c ? colorOf(game.c) : null,
         meColor: colorOf(myId),
+        quads: [...vehicles.map.values()].filter((q) => q.alive && q.driver === -1).map((q) => ({ x: q.pos.x, z: q.pos.z })),
       });
     }
   }
+}
+
+// v1.2 : invite « monter / descendre » et bruit de moteur (le sien ou celui du quad le plus proche).
+function updateVehicleUi() {
+  const near = nearQuad();
+  const txt = !playing || !me.alive ? '' : me.veh ? (isTouch ? '' : '[E] Descendre du quad') : near ? (isTouch ? '' : '[E] Monter sur le quad') : '';
+  if (txt !== vehPromptTxt) {
+    vehPromptTxt = txt;
+    $('veh-prompt').textContent = txt;
+    $('veh-prompt').classList.toggle('hidden', !txt);
+  }
+  const btn = $('t-veh');
+  if (btn) {
+    const show = playing && me.alive && (!!me.veh || !!near);
+    btn.classList.toggle('hidden', !show);
+    btn.classList.toggle('on', !!me.veh);
+  }
+  let level = 0, rpm = 0;
+  if (me.veh && me.alive) { level = 1; rpm = Math.min(1, Math.abs(me.veh.speed) / QUAD_MAX_SPEED); }
+  else if (playing) {
+    for (const q of vehicles.map.values()) {
+      if (!q.alive || q.driver === -1) continue;
+      const d = Math.hypot(q.pos.x - me.x, q.pos.z - me.z);
+      const l = Math.max(0, 1 - d / 35) * 0.7;
+      if (l > level) { level = l; rpm = Math.min(1, Math.abs(q.speed) / QUAD_MAX_SPEED); }
+    }
+  }
+  sfx.engine(level, rpm);
 }
 
 // v0.9 : chiffres de dégâts flottants au-dessus de la cible touchée.
@@ -1887,7 +2029,7 @@ const menuCam = (now = performance.now()) => {
 };
 menuCam();
 resize();
-if (params.has('debug')) window.__lf = { lootMeshes, get game() { return game; }, get killcam() { return killcam; }, loadMap, mapRef: () => map, profile, roster, me, remotes, camera, scene, createSoldier, makeCrown, fx, hud, hold: false, fakeLord: false, get net() { return net; }, rocketMeshes, damageNumber };
+if (params.has('debug')) window.__lf = { lootMeshes, get game() { return game; }, get killcam() { return killcam; }, loadMap, mapRef: () => map, profile, roster, me, remotes, camera, scene, createSoldier, makeCrown, fx, hud, hold: false, fakeLord: false, get net() { return net; }, rocketMeshes, damageNumber, vehicles };
 requestAnimationFrame(frame);
 // Fin de l'écran de démarrage, une fois la première image affichée.
 bootStep('Prêt !');

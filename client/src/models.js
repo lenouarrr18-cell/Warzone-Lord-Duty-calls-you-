@@ -176,6 +176,7 @@ function createBlockSoldier(color, skin = 0) {
       barrel.position.z = -0.25 - len * 0.2;
       gun.scale.z = idx === 4 ? 0.4 : 1;
     },
+    setDriving(on) { upper.position.y = on ? 0.55 : 0.85; legL.rotation.x = legR.rotation.x = on ? -1.3 : 0; },
     // À terre : allongé sur le ventre.
     setDowned(on) {
       body.rotation.x = on ? -Math.PI / 2 * 0.92 : 0;

@@ -147,6 +147,28 @@ export class Sfx {
     this.env(o, t, 0.08, 1.3);
     o.start(t); o.stop(t + 1.4);
   }
+  // v1.2 : moteur de quad (une seule voix continue ; level 0 = silence, rpm 0 → 1).
+  engine(level, rpm) {
+    if (!this.ctx) return;
+    if (!this.eng) {
+      if (level <= 0) return;
+      const ctx = this.ctx;
+      const o = ctx.createOscillator(), o2 = ctx.createOscillator();
+      o.type = 'sawtooth'; o2.type = 'square';
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass'; f.frequency.value = 500; f.Q.value = 2;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      o.connect(f); o2.connect(f); f.connect(g); g.connect(this.master);
+      o.start(); o2.start();
+      this.eng = { o, o2, f, g };
+    }
+    const t = this.ctx.currentTime, hz = 34 + rpm * 75;
+    this.eng.o.frequency.setTargetAtTime(hz, t, 0.08);
+    this.eng.o2.frequency.setTargetAtTime(hz * 0.502, t, 0.08);
+    this.eng.f.frequency.setTargetAtTime(380 + rpm * 1000, t, 0.1);
+    this.eng.g.gain.setTargetAtTime(Math.max(0, level) * 0.08, t, 0.12);
+  }
   throwNade() { this.tone(250, 0.06, 'triangle', 0.1); }
   radar() { [880, 1320, 880, 1320].forEach((f, i) => this.tone(f, 0.12, 'sine', 0.1, i * 0.15)); }
   alarm() { this.tone(330, 0.2, 'sawtooth', 0.12); this.tone(247, 0.3, 'sawtooth', 0.12, 0.2); }

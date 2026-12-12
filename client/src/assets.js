@@ -6,8 +6,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
-const ASSET_VERSION = '11';
-const lib = { soldier: null, clips: {}, weapons: {}, hands: {}, ready: false };
+const ASSET_VERSION = '12';
+const lib = { quad: null, soldier: null, clips: {}, weapons: {}, hands: {}, ready: false };
 export const assets = lib;
 
 // lite : soldat allégé (≈10 k triangles, textures 1024²) pour les qualités Bas et Moyen.
@@ -31,6 +31,12 @@ export async function loadAssets(onProgress, lite = false) {
       if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; }
     });
     lib.ready = true;
+    // v1.2 : véhicules (facultatifs : un quad en boîtes les remplace si le fichier manque).
+    try {
+      const veh = await load('assets/vehicles.glb');
+      veh.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      lib.quad = veh.scene;
+    } catch (e) { console.warn('Véhicules glTF indisponibles', e); }
   } catch (e) {
     console.warn('Modèles glTF indisponibles, modèles de secours utilisés', e);
   }
@@ -147,6 +153,7 @@ export function buildSoldier(color, skin, extras) {
   let flinch = 0;
   const flinchDir = new THREE.Vector3(0, 1, 0);
   let downed = false;
+  let driving = false;
   let dead = false;
   const ex = extras(group, color);
   const api = {
@@ -167,6 +174,8 @@ export function buildSoldier(color, skin, extras) {
       flinchDir.set(Math.random() - 0.5, (Math.random() - 0.5) * 0.6, Math.random() - 0.5).normalize();
     },
     setDowned(on) { downed = on; },
+    // v1.2 : assis sur un quad, mains au guidon.
+    setDriving(on) { driving = on; },
     fire() {
       kick = 1;
       flashT = 0.05;
@@ -180,6 +189,7 @@ export function buildSoldier(color, skin, extras) {
       let state = 'idle';
       const lateral = Math.abs(side) > Math.abs(fwd) * 1.2;
       if (downed) state = 'downed';
+      else if (driving) state = act.drive ? 'drive' : 'crouch';
       else if (crouch === 2) state = 'slide';
       else if (crouch === 1) state = 'crouch';
       else if (speed > 0.8) state = lateral && act.strafe ? 'strafe' : 'run';
@@ -206,7 +216,7 @@ export function buildSoldier(color, skin, extras) {
       // Visée verticale et recul répartis sur le dos (après l'animation).
       kick = Math.max(0, kick - dt * 9);
       flinch = Math.max(0, flinch - dt * 6);
-      if (!downed) {
+      if (!downed && !driving) {
         const p = Math.max(-1.2, Math.min(1.2, pitch)) * 0.5 + kick * 0.12;
         bones.spine.quaternion.multiply(qa.setFromAxisAngle(ax, p * 0.55));
         bones.chest.quaternion.multiply(qa.setFromAxisAngle(ax, p * 0.45));

@@ -113,6 +113,9 @@ export const DUEL_MAX_HUMANS = 4;
 export const ROCKET_SPEED = 42;
 export const ROCKET_RADIUS = 4.5;
 export const ROCKET_DAMAGE = 115;
+
+// v1.2 — véhicules (le reste dans shared/vehicle.js)
+export const QUAD_GUN_MULT = 0.7;      // les balles abîment moins un quad qu'un soldat
 // Réglages des salons privés : nombre de bots (index 0..3).
 export const BOT_LEVELS = ['Aucun', 'Peu', 'Normal', 'Beaucoup'];
 export const BOT_SCALE = [0, 0.5, 1, 1.5];
