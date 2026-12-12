@@ -26,6 +26,10 @@ fi
 EXT="${BLENDER_USER_EXTENSIONS:-$HOME/.config/blender/4.2/extensions}/user_default"
 mkdir -p "$EXT"
 ln -sfn "$CACHE/mpfb2/src/mpfb" "$EXT/mpfb"
+# Version complète (Élevé/Ultra) puis version allégée (Bas/Moyen, mobiles) : moins de triangles, textures 1024².
 MH_DATA="$CACHE/makehuman/makehuman/data" "$CACHE/venv/bin/python" "$ROOT/tools/blender/human_soldier.py" -- "$ROOT/build/soldier.glb"
-npx gltf-transform meshopt "$ROOT/build/soldier.glb" "$ROOT/client/assets/soldier.glb"
-ls -l "$ROOT/client/assets/soldier.glb"
+MH_DATA="$CACHE/makehuman/makehuman/data" DZ_TEX=1024 DZ_RATIO=0.14 DZ_LITE=1 "$CACHE/venv/bin/python" "$ROOT/tools/blender/human_soldier.py" -- "$ROOT/build/soldier_lite.glb"
+for f in soldier soldier_lite; do
+  npx gltf-transform meshopt "$ROOT/build/$f.glb" "$ROOT/client/assets/$f.glb"
+done
+ls -l "$ROOT"/client/assets/soldier*.glb

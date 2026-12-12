@@ -62,7 +62,7 @@ const sfx = new Sfx();
 const fx = new Effects(scene);
 const input = new Input(canvas, $('touch'), isTouch);
 bootStep('Chargement des modèles 3D…');
-await loadAssets();
+await loadAssets(undefined, gfx.level <= 1);
 const view = createViewModel();
 camera.add(view.group);
 const minimap = new Minimap($('minimap'), map);
@@ -514,8 +514,8 @@ for (const b of document.querySelectorAll('.mtab[data-tab]')) {
   });
 }
 const QUALITY_HINT = [
-  'Pas d\'effets ni d\'ombres : le plus fluide, idéal pour les vieux téléphones.',
-  'Ombres + bloom + anticrénelage SMAA. Recommandé sur mobile récent.',
+  'Pas d\'effets ni d\'ombres, soldats allégés : le plus fluide, idéal pour les vieux téléphones.',
+  'Ombres + bloom + anticrénelage SMAA, soldats allégés. Recommandé sur mobile récent.',
   'Ajoute l\'occlusion ambiante (N8AO) et des ombres plus fines. Recommandé sur PC.',
   'Tout au maximum : occlusion pleine résolution, ombres douces 4K. Pour les PC costauds.',
 ];
@@ -526,8 +526,11 @@ function renderQuality() {
 $('quality').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
+  const lite = gfx.level <= 1;
   gfx.setLevel(Number(b.dataset.q));
   renderQuality();
+  // Les soldats détaillés / allégés sont choisis au chargement : on le signale.
+  if ((gfx.level <= 1) !== lite) $('quality-hint').textContent += ' (Soldats : au prochain lancement.)';
 });
 renderQuality();
 $('fov').value = settings.fov;
@@ -544,6 +547,8 @@ $('show-fps').addEventListener('change', (e) => {
   document.body.classList.toggle('nofps', !e.target.checked);
   localStorage.setItem('dz_fps', e.target.checked ? '1' : '0');
 });
+setThirdPerson(thirdPerson);
+$('tps').addEventListener('change', (e) => setThirdPerson(e.target.checked));
 $('name').addEventListener('change', () => renderMenu());
 
 function inviteLink() {
@@ -1184,7 +1189,8 @@ function shoot() {
   me.ammo[me.weapon]--;
   const spread = currentSpread();
   const o = [me.x, me.y + me.eye, me.z];
-  const d = dirFromAngles(me.yaw + gauss() * spread, me.pitch + gauss() * spread);
+  const aim = tpsActive() ? tpsAim() : { yaw: me.yaw, pitch: me.pitch };
+  const d = dirFromAngles(aim.yaw + gauss() * spread, aim.pitch + gauss() * spread);
   let t = Math.min(raycastBoxes(o, d, map.boxes, w.range), rayGround(o, d), w.range);
   let hitPlayer = false;
   for (const [id, r] of remotes) {
@@ -1193,11 +1199,11 @@ function shoot() {
     if (h && h.t < t) { t = h.t; hitPlayer = true; }
   }
   const end = tmpV2.set(o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t);
-  view.muzzle.getWorldPosition(tmpV);
+  if (tpsActive() && myModel) { myModel.muzzle(tmpV); myModel.fire(); } else view.muzzle.getWorldPosition(tmpV);
   if (w.pellets) {
     // Fusil à pompe : on dessine quelques plombs (les dégâts sont calculés par le serveur).
     for (let i = 0; i < 6; i++) {
-      const pd = dirFromAngles(me.yaw + gauss() * w.pelletSpread * 1.3, me.pitch + gauss() * w.pelletSpread * 1.3);
+      const pd = dirFromAngles(aim.yaw + gauss() * w.pelletSpread * 1.3, aim.pitch + gauss() * w.pelletSpread * 1.3);
       const pt = Math.min(raycastBoxes(o, pd, map.boxes, w.range), rayGround(o, pd), w.range);
       const pe = new THREE.Vector3(o[0] + pd[0] * pt, o[1] + pd[1] * pt, o[2] + pd[2] * pt);
       fx.tracer(tmpV, pe, '#ffcf7a');
@@ -1414,6 +1420,94 @@ function updateZone(dt) {
 }
 
 // Spectateur : suit un survivant (clic / tap pour changer). Renvoie false s'il n'y a personne à suivre.
+// ---------- v1.1 : vue à la 3ᵉ personne ----------
+let thirdPerson = localStorage.getItem('dz_tps') === '1';
+let myModel = null;
+let myModelKey = '';
+let tpsDist = 2.4;
+const tpsEye = new THREE.Vector3();
+const tpsWant = new THREE.Vector3();
+const myLast = new THREE.Vector3();
+const myVel = { fwd: 0, side: 0 };
+// En visant, on repasse en vue FPS (précision, lunette du sniper).
+function tpsActive() { return thirdPerson && playing && me.alive && !me.aiming; }
+function setThirdPerson(on) {
+  thirdPerson = on;
+  localStorage.setItem('dz_tps', on ? '1' : '0');
+  $('tps').checked = on;
+  $('t-view')?.classList.toggle('on', on);
+}
+// Ramène `to` devant le premier obstacle rencontré depuis `from` (avec une petite marge). Résultat dans `out`.
+function clipCamera(from, to, out, margin = 0.25) {
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-4) { out.copy(to); return len; }
+  const o = [from.x, from.y, from.z], d = [dx / len, dy / len, dz / len];
+  const t = Math.min(raycastBoxes(o, d, map.boxes, len), rayGround(o, d), len);
+  const k = t >= len ? len : Math.max(0.2, t - margin);
+  out.set(from.x + d[0] * k, from.y + d[1] * k, from.z + d[2] * k);
+  return k;
+}
+function placeTpsCamera(dt) {
+  const eyeH = me.downed ? C.DOWN_EYE : me.eye;
+  tpsEye.set(me.x, me.y + eyeH, me.z);
+  const d = dirFromAngles(me.yaw, me.pitch);
+  const rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw);
+  // Par-dessus l'épaule droite : le réticule reste dégagé du soldat.
+  tpsEye.x += rx * 0.45; tpsEye.z += rz * 0.45; tpsEye.y += 0.12;
+  tpsWant.set(tpsEye.x - d[0] * 2.4, tpsEye.y - d[1] * 2.4 + 0.15, tpsEye.z - d[2] * 2.4);
+  const k = clipCamera(tpsEye, tpsWant, tmpV, 0.3);
+  // Rapprochement immédiat contre un mur, recul en douceur.
+  tpsDist = k < tpsDist ? k : tpsDist + (k - tpsDist) * Math.min(1, dt * 4);
+  const f = tpsDist / (tpsWant.distanceTo(tpsEye) || 1);
+  camera.position.lerpVectors(tpsEye, tpsWant, f);
+  camera.rotation.set(me.pitch, me.yaw, 0);
+}
+// Son propre soldat, visible seulement en 3ᵉ personne.
+function updateMyModel(dt) {
+  const show = tpsActive();
+  const info = roster.get(myId);
+  const key = `${info?.color ?? colorOf(myId)}|${info?.skin ?? 0}`;
+  if (show && (!myModel || myModelKey !== key)) {
+    if (myModel) { scene.remove(myModel.group); myModel.dispose(); }
+    myModel = createSoldier(info?.color ?? '#56606c', info?.skin ?? 0);
+    myModel.setName(nameOf(myId));
+    myModel.label.visible = false;
+    myModelKey = key;
+    scene.add(myModel.group);
+    myLast.set(me.x, me.y, me.z);
+  }
+  if (!myModel) return;
+  myModel.group.visible = show;
+  if (!show) { myLast.set(me.x, me.y, me.z); return; }
+  myModel.label.visible = false;
+  myModel.group.position.set(me.x, me.y, me.z);
+  myModel.group.rotation.y = me.yaw;
+  const vx = dt > 0 ? (me.x - myLast.x) / dt : 0, vz = dt > 0 ? (me.z - myLast.z) / dt : 0;
+  myLast.set(me.x, me.y, me.z);
+  const fwd = -vx * Math.sin(me.yaw) - vz * Math.cos(me.yaw);
+  const side = vx * Math.cos(me.yaw) - vz * Math.sin(me.yaw);
+  myVel.fwd += (fwd - myVel.fwd) * Math.min(1, dt * 10);
+  myVel.side += (side - myVel.side) * Math.min(1, dt * 10);
+  myModel.setWeapon(Math.max(0, WEAPON_ORDER.indexOf(me.weapon)));
+  myModel.setDowned(me.downed);
+  myModel.animate(dt, Math.min(me.speed, 10), me.pitch, me.crouch, myVel.fwd, myVel.side);
+}
+// Visée en 3ᵉ personne : on vise le point sous le réticule (vu depuis la caméra), tir depuis les yeux.
+function tpsAim() {
+  const o = [camera.position.x, camera.position.y, camera.position.z];
+  const d = dirFromAngles(me.yaw, me.pitch);
+  let t = Math.min(raycastBoxes(o, d, map.boxes, 300), rayGround(o, d), 300);
+  for (const [id, r] of remotes) {
+    if (!r.alive || isAlly(id)) continue;
+    const h = rayPlayer(o, d, r.pos.x, r.pos.y, r.pos.z, r.crouch ? C.CROUCH_DROP : 0);
+    if (h && h.t < t) t = h.t;
+  }
+  const dx = o[0] + d[0] * t - me.x, dy = o[1] + d[1] * t - (me.y + me.eye), dz = o[2] + d[2] * t - me.z;
+  const len = Math.hypot(dx, dy, dz) || 1;
+  return { yaw: Math.atan2(-dx, -dz), pitch: Math.asin(Math.max(-1, Math.min(1, dy / len))) };
+}
+
 // Killcam : on monte d'abord au-dessus de son corps, puis la caméra file se placer face au tueur
 // (légèrement de trois quarts, à hauteur d'épaule) et tourne lentement autour de lui.
 const kcTarget = new THREE.Vector3();
@@ -1432,6 +1526,8 @@ function updateKillcam(dt, k) {
   const fly = Math.max(0, Math.min(1, (t - 0.45) / 0.9));
   const e = fly * fly * (3 - 2 * fly);
   tmpV.set(me.x, me.y + C.EYE_HEIGHT + rise * 1.6, me.z);
+  // Le point de vue final ne doit pas être derrière un mur : on le rapproche du tueur si besoin.
+  clipCamera(kcLook, kcTarget, kcTarget);
   camera.position.lerpVectors(tmpV, kcTarget, e);
   // Pendant le vol, une petite parabole pour ne pas traverser le décor bas.
   camera.position.y += Math.sin(e * Math.PI) * 1.2;
@@ -1564,6 +1660,7 @@ function update(dt) {
     if (inp.nade) throwNade();
     if (inp.strike) useStrike();
     if (inp.radar) useRadar();
+    if (inp.view) setThirdPerson(!thirdPerson);
     if (me.reloadUntil && now >= me.reloadUntil) { me.ammo[me.weapon] = w.mag; me.reloadUntil = 0; }
     const wantFire = w.auto ? inp.fire : (inp.firePressed || (inp.fire && !lastFired));
     lastFired = inp.fire;
@@ -1585,7 +1682,9 @@ function update(dt) {
 
   // Caméra
   const WEAPON = WEAPONS[me.weapon];
-  if (me.alive || !playing) {
+  if (tpsActive()) {
+    placeTpsCamera(dt);
+  } else if (me.alive || !playing) {
     camera.position.set(me.x, me.y + (me.downed && playing ? C.DOWN_EYE : playing ? me.eye : C.EYE_HEIGHT), me.z);
     camera.rotation.set(me.pitch, me.yaw, 0);
   } else if (killcam && killcam.t < KILLCAM_TIME && killerId != null && remotes.get(killerId)) {
@@ -1617,7 +1716,8 @@ function update(dt) {
   camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14);
   camera.updateProjectionMatrix();
   const scoped = me.aiming && me.weapon === 'sniper' && camera.fov < 35;
-  view.group.visible = me.alive && !scoped && !me.downed;
+  view.group.visible = me.alive && !scoped && !me.downed && !tpsActive();
+  updateMyModel(dt);
   view.update(dt, { speed: me.speed, aiming: me.aiming, onGround: me.onGround, reloading: !!me.reloadUntil || !!me.mantle });
 
   // Envoi de l'état

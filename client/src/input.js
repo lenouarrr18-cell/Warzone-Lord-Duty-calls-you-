@@ -36,6 +36,7 @@ export class Input {
         if (e.code === 'KeyG') this.pressed.add('nade');
         if (e.code === 'KeyF') this.pressed.add('strike');
         if (e.code === 'KeyV') this.pressed.add('radar');
+        if (e.code === 'KeyP') this.pressed.add('view');
         if (e.code === 'Space') this.pressed.add('jump');
       }
       this.keys.add(e.code);
@@ -179,6 +180,7 @@ export class Input {
       nade: this.pressed.has('nade'),
       strike: this.pressed.has('strike'),
       radar: this.pressed.has('radar'),
+      view: this.pressed.has('view'),
       touchLook: this.lookTouch.id !== null || this.fireTouch.id !== null,
       moving: this.joy.id !== null,
       score: k.has('Tab') || this.touchScore,

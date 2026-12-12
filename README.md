@@ -78,6 +78,13 @@ de Call of Duty et Fortnite, autour d'une mécanique originale : **la Seigneurie
 - **Nouvelle carte : Port de Minuit** (nuit, pluie, conteneurs, lampadaires).
 - Nouveaux défis du jour (relever des coéquipiers, gagner des duels, roquettes, fusil à pompe).
 
+## Nouveautés v1.1 — « Regards »
+
+- **Vue à la 3ᵉ personne** : touche `P`, bouton 👁 sur mobile, ou case dans *Réglages*. La caméra se place par-dessus l'épaule droite et ne traverse pas les murs. Le tir vise exactement ce qui est sous le réticule, mais part de tes yeux (pas de tir à travers les coins). En visant (clic droit / ◎), on repasse en vue FPS pour la précision et la lunette.
+- **Soldats allégés pour les mobiles** : en qualité *Bas* et *Moyen* (le choix automatique sur téléphone), le jeu charge une version du soldat à ~10 000 triangles et textures 1024² (445 Ko au lieu de 938 Ko). *Élevé* et *Ultra* gardent la version détaillée. Changer de catégorie prend effet au lancement suivant.
+- **Cape en tissu** : elle part des épaules, passe derrière le sac, s'évase jusqu'aux genoux, se soulève quand on court et ondule à l'arrêt (os dédié animé par le jeu).
+- **Killcam** : le point de vue final ne se place plus derrière un mur, il se rapproche du tueur.
+
 ## Nouveautés v1.0 — « Visages »
 
 - **Soldats réalistes** : les personnages sont maintenant de vrais humains, créés avec **MakeHuman** (extension MPFB2 pour Blender, données CC0) : vraie morphologie, vrai visage (nez, lèvres, paupières, oreilles, yeux texturés), doigts refermés sur l'arme. La **peau est réaliste** : teint nuancé, rougeurs des joues et du nez, lèvres, cernes, sourcils, barbe de trois jours, cheveux ras et pores en relief, le tout calculé dans Blender (Cycles) puis cuit en textures avec occlusion ambiante. **5 teints de peau**, toujours le même pour un même pseudo.

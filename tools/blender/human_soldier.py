@@ -18,6 +18,7 @@ import anim  # noqa: E402
 
 TEX = int(os.environ.get('DZ_TEX', '2048'))        # taille de l'atlas couleur / normal map
 BODY_RATIO = float(os.environ.get('DZ_RATIO', '0.35'))  # part des triangles gardés après simplification
+LITE = bool(os.environ.get('DZ_LITE'))  # v1.1 : version allégée pour mobiles (coques et yeux simplifiés aussi)
 
 reset_scene()
 scene = bpy.context.scene
@@ -119,7 +120,7 @@ def shell(name, keep, offset, material, smooth_it=3, thick=0.0, ratio=None, smoo
         bpy.ops.object.modifier_apply(modifier=m.name)
     if ratio:
         m = ob.modifiers.new('dec', 'DECIMATE')
-        m.ratio = ratio
+        m.ratio = ratio * (0.5 if LITE else 1.0)
         bpy.ops.object.modifier_apply(modifier=m.name)
     return ob
 
@@ -207,6 +208,11 @@ skin.strip_cornea(eyes, EYE_TEX)
 eyes.data.materials.clear()
 eyes.data.materials.append(skin.eye_material(EYE_TEX))
 eyes.name = eyes.data.name = 'eyes'
+if LITE:
+    bpy.context.view_layer.objects.active = eyes
+    dm = eyes.modifiers.new('dec', 'DECIMATE')
+    dm.ratio = 0.4
+    bpy.ops.object.modifier_apply(modifier=dm.name)
 
 # ---------------------------------------------------------------- squelette du jeu ajusté aux articulations MakeHuman
 arm_data = bpy.data.armatures.new('SoldierRig')
@@ -241,6 +247,14 @@ while GUN.y > vest_front + 0.01:
 g = arm_data.edit_bones.new('gun')
 g.head, g.tail, g.roll = GUN, GUN + Vector((0, 0.15, 0)), 0
 g.parent = arm_data.edit_bones['chest']
+# v1.1 : os de la cape (accroché au dos), balancé par le jeu selon la vitesse.
+knee_z = jn('calf_r').z
+CAPE_P = [Vector((0, jn('neck_01').y - 0.07, shoulder_z + 0.05)),
+          Vector((0, vest_back - 0.17, armpit_z + 0.04)),
+          Vector((0, vest_back - 0.26, knee_z + 0.06))]
+cb = arm_data.edit_bones.new('cape')
+cb.head, cb.tail, cb.roll = CAPE_P[1], CAPE_P[1] + Vector((0, -0.02, -0.3)), 0
+cb.parent = arm_data.edit_bones['chest']
 for s, mh in (('R', 'r'), ('L', 'l')):
     chain = [
         (f'upper_arm.{s}', jn(f'upperarm_{mh}'), jn(f'lowerarm_{mh}'), 'chest'),
@@ -405,10 +419,61 @@ A('skull', [
     ('head', box('sockR', BLACK, (0.05, 0.012, 0.04), (0.045, 0.144, 1.67), bevel=0.01)),
     ('head', box('teeth', BLACK, (0.1, 0.012, 0.012), (0, 0.144, 1.59), bevel=0)),
 ])
-A('cape', [
-    ('chest', box('cape', TEAMD, (0.5, 0.025, 0.95), (0, -0.32, 1.0), rot=(-8, 0, 0), bevel=0.01)),
-    ('chest', box('clasp', GOLD, (0.46, 0.04, 0.05), (0, -0.16, 1.47), bevel=0.01)),
-], frame='torso')
+
+
+def cape_cloth():
+    """Cape en tissu : part des épaules, passe derrière le sac et s'évase jusqu'aux genoux.
+    Le haut suit le buste, le bas suit l'os « cape » (qui se balance en jeu)."""
+    rows, cols = 14, 8
+    bm = bmesh.new()
+    grid = []
+    for i in range(rows + 1):
+        t = i / rows
+        if t < 0.15:
+            k = t / 0.15
+            p = CAPE_P[0].lerp(CAPE_P[1], k)
+            w = 0.36 + 0.1 * k
+        else:
+            k = (t - 0.15) / 0.85
+            p = CAPE_P[1].lerp(CAPE_P[2], k)
+            w = 0.46 + 0.18 * k
+        row = []
+        for j in range(cols + 1):
+            u = j / cols - 0.5
+            # Le tissu s'enroule un peu autour du dos et forme des plis verticaux.
+            y = p.y + (abs(u) * 2) ** 2 * 0.07 + 0.012 * math.cos(u * math.pi * 6) * min(1, t * 3)
+            row.append(bm.verts.new((u * w, y, p.z)))
+        grid.append(row)
+    for i in range(rows):
+        for j in range(cols):
+            bm.faces.new((grid[i][j], grid[i][j + 1], grid[i + 1][j + 1], grid[i + 1][j]))
+    me = bpy.data.meshes.new('cape')
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new('cape', me)
+    scene.collection.objects.link(ob)
+    me.materials.append(TEAMD)
+    for p in me.polygons:
+        p.use_smooth = True
+    m = ob.modifiers.new('solid', 'SOLIDIFY')
+    m.thickness = 0.008
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.modifier_apply(modifier=m.name)
+    top, bottom = CAPE_P[0].z, CAPE_P[2].z
+    gc, gk = ob.vertex_groups.new(name='chest'), ob.vertex_groups.new(name='cape')
+    for v in me.vertices:
+        t = (top - v.co.z) / (top - bottom)
+        k = max(0.0, min(1.0, (t - 0.12) / 0.4))
+        k = k * k * (3 - 2 * k)
+        if k < 1:
+            gc.add([v.index], 1 - k, 'REPLACE')
+        if k > 0:
+            gk.add([v.index], k, 'REPLACE')
+    return ob
+
+
+clasp = weight(box('clasp', GOLD, (0.4, 0.03, 0.04), (0, CAPE_P[0].y + 0.01, CAPE_P[0].z - 0.01), bevel=0.01), 'chest')
+acc['cape'] = join([cape_cloth(), clasp], 'acc_cape')
 A('epaulettes', [
     ('upper_arm.R', box('epR', GOLD, (0.15, 0.18, 0.05), (0.22, -0.005, 1.5), rot=(0, -12, 0), bevel=0.015)),
     ('upper_arm.L', box('epL', GOLD, (0.15, 0.18, 0.05), (-0.22, -0.005, 1.5), rot=(0, 12, 0), bevel=0.015)),

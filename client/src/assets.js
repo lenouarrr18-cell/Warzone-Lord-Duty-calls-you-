@@ -6,17 +6,18 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
-const ASSET_VERSION = '10';
+const ASSET_VERSION = '11';
 const lib = { soldier: null, clips: {}, weapons: {}, hands: {}, ready: false };
 export const assets = lib;
 
-export async function loadAssets(onProgress) {
+// lite : soldat allégé (≈10 k triangles, textures 1024²) pour les qualités Bas et Moyen.
+export async function loadAssets(onProgress, lite = false) {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
   const load = (url) => new Promise((res, rej) => loader.load(`${url}?v=${ASSET_VERSION}`, res, undefined, rej));
   try {
     await MeshoptDecoder.ready;
-    const [sol, wep] = await Promise.all([load('assets/soldier.glb'), load('assets/weapons.glb')]);
+    const [sol, wep] = await Promise.all([load(lite ? 'assets/soldier_lite.glb' : 'assets/soldier.glb'), load('assets/weapons.glb')]);
     onProgress?.();
     lib.soldier = sol.scene;
     for (const c of sol.animations) lib.clips[c.name] = c;
@@ -61,6 +62,7 @@ const SKIN_PARTS = [
 // Teintes multipliées à la texture de peau (claire), en espace linéaire.
 const SKIN_TONES = [[1, 1, 1], [0.86, 0.74, 0.64], [0.66, 0.5, 0.38], [0.44, 0.3, 0.21], [0.27, 0.17, 0.12]].map((c) => new THREE.Color(...c));
 const hashName = (s = '') => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+const CAPE_DIR = -1; // sens de rotation qui soulève la cape vers l'arrière
 const ACC = ['helmet', 'goggles', 'beret', 'balaclava', 'plume', 'cape', 'skull', 'epaulettes', 'royal'];
 const WEAPONS = ['rifle', 'smg', 'sniper', 'shotgun', 'pistol', 'rocket'];
 
@@ -135,6 +137,11 @@ export function buildSoldier(color, skin, extras) {
   const qa = new THREE.Quaternion();
   const baseSpine = bones.spine.quaternion.clone();
   const baseChest = bones.chest.quaternion.clone();
+  // v1.1 : la cape se soulève quand on court et ondule doucement.
+  const cape = bones.cape;
+  const baseCape = cape?.quaternion.clone();
+  let capeSwing = 0;
+  let capeT = Math.random() * 10;
   const ax = new THREE.Vector3(1, 0, 0);
   let kick = 0;
   let flinch = 0;
@@ -185,9 +192,17 @@ export function buildSoldier(color, skin, extras) {
       // Le mixeur ne réécrit un os que si sa valeur animée change : on retire d'abord notre ajout précédent.
       bones.spine.quaternion.copy(baseSpine);
       bones.chest.quaternion.copy(baseChest);
+      if (cape) cape.quaternion.copy(baseCape);
       mixer.update(dt);
       baseSpine.copy(bones.spine.quaternion);
       baseChest.copy(bones.chest.quaternion);
+      if (cape) {
+        baseCape.copy(cape.quaternion);
+        capeT += dt;
+        const target = Math.min(1.0, Math.abs(speed) * 0.11) + Math.sin(capeT * 2.6) * (0.04 + Math.abs(speed) * 0.012);
+        capeSwing += (target - capeSwing) * Math.min(1, dt * 5);
+        cape.quaternion.multiply(qa.setFromAxisAngle(ax, CAPE_DIR * capeSwing));
+      }
       // Visée verticale et recul répartis sur le dos (après l'animation).
       kick = Math.max(0, kick - dt * 9);
       flinch = Math.max(0, flinch - dt * 6);
@@ -203,7 +218,9 @@ export function buildSoldier(color, skin, extras) {
       if (!dead) { dead = true; play('death', 0.08); }
       bones.spine.quaternion.copy(baseSpine);
       bones.chest.quaternion.copy(baseChest);
+      if (cape) cape.quaternion.copy(baseCape);
       mixer.update(dt);
+      if (cape) baseCape.copy(cape.quaternion);
       baseSpine.copy(bones.spine.quaternion);
       baseChest.copy(bones.chest.quaternion);
     },
